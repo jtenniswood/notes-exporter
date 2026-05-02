@@ -135,14 +135,36 @@ def search_file(file_path: Path, pattern: re.Pattern,
     return matches
 
 
+def get_notebook_for_file(file_path: Path, tracker, format_name: str = None) -> str:
+    """Return the exported notebook path for a file, including nested folders."""
+    if not tracker._uses_subdirs():
+        return ''
+
+    root = Path(tracker.root_directory)
+    if format_name is None:
+        format_name = file_path.suffix.lstrip('.')
+        if format_name == 'txt':
+            format_name = 'text'
+
+    try:
+        relative_parent = file_path.parent.relative_to(root / format_name)
+    except ValueError:
+        return file_path.parent.name
+
+    if format_name == 'md' and tracker._uses_note_folders():
+        relative_parent = relative_parent.parent
+
+    return '' if str(relative_parent) == '.' else relative_parent.as_posix()
+
+
 def get_note_title(file_path: Path, tracker) -> str:
     """Try to get the original note title from tracking JSON."""
     # Find the matching JSON data file
-    folder_name = file_path.parent.name if tracker._uses_subdirs() else None
+    folder_name = get_notebook_for_file(file_path, tracker)
     filename_stem = file_path.stem
 
     for json_file in tracker.get_all_data_files():
-        if folder_name and json_file.stem != folder_name:
+        if folder_name and tracker.tracker_subdir(json_file) != folder_name:
             continue
         data = tracker.load_notebook_data(json_file)
         for note_id, info in data.items():
@@ -220,14 +242,14 @@ def get_note_dates(file_path: Path, tracker, _cache={}) -> dict:
             for note_id, info in data.items():
                 fn = info.get('filename', '')
                 if fn:
-                    folder_name = tracker.subdir_for(json_file, info).split('/')[-1]
+                    folder_name = tracker.subdir_for(json_file, info)
                     _cache[(folder_name, fn)] = {
                         'created': _iso_or_apple(info.get('createdAt'), info.get('created', '')),
                         'modified': _iso_or_apple(info.get('modifiedAt'), info.get('modified', '')),
                     }
 
     stem = file_path.stem
-    folder = file_path.parent.name if tracker._uses_subdirs() else ''
+    folder = get_notebook_for_file(file_path, tracker)
 
     # Try exact match first
     key = (folder, stem)

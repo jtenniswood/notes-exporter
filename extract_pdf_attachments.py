@@ -308,10 +308,10 @@ def extract_pdf_attachments():
     linked_count = 0
 
     for json_file in tracker.get_all_data_files():
-        folder_name = json_file.stem
         notebook_data = tracker.load_notebook_data(json_file)
 
         for note_id, note_info in notebook_data.items():
+            folder_name = tracker.subdir_for(json_file, note_info)
             if "deletedDate" in note_info or note_id not in by_note:
                 continue
 
