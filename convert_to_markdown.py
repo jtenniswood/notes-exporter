@@ -25,6 +25,12 @@ def convert_note(tracker, note, no_overwrite: bool, protect_edits: bool):
 
     with open(note['source_file'], "r", encoding="utf-8") as file:
         soup = BeautifulSoup(file, "html.parser")
+        if tracker._uses_note_folders():
+            for tag in soup.find_all(["img", "a"]):
+                attr = "src" if tag.name == "img" else "href"
+                value = tag.get(attr)
+                if value and value.startswith(("./attachments/", "attachments/")):
+                    tag[attr] = "./" + value.split("attachments/", 1)[1]
         markdown_text = md(str(soup), heading_style="ATX")
     with open(output_file, "w", encoding="utf-8") as file:
         file.write(markdown_text)

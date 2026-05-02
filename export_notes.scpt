@@ -42,6 +42,8 @@ on run argv
     if (count of argv) ≥ 14 then set envScriptDir to item 14 of argv
     set envExcludeFolders to ""
     if (count of argv) ≥ 15 then set envExcludeFolders to item 15 of argv
+    set exportTextFiles to true
+    if (count of argv) ≥ 16 then set exportTextFiles to (item 16 of argv is not "false")
 
     if envPython is "" then
         set pythonCmd to "/usr/bin/env python3"
@@ -98,7 +100,7 @@ on run argv
     my createDirectory(rawDirectory)
     my createDirectory(dataDirectory)
     my createDirectory(htmlDirectory)
-    my createDirectory(textDirectory)
+    if exportTextFiles then my createDirectory(textDirectory)
 
     -- Statistics
     set totalNotesOverall to 0
@@ -203,7 +205,7 @@ on run argv
                 set folderTextPath to textDirectory & subdirPrefix
                 set folderRawPath to rawDirectory & subdirPrefix
                 my createDirectory(folderHTMLPath)
-                my createDirectory(folderTextPath)
+                if exportTextFiles then my createDirectory(folderTextPath)
                 my createDirectory(folderRawPath)
                 set notebookDataFile to dataDirectory & trackerName & ".json"
 
@@ -316,7 +318,7 @@ on run argv
                                     if (id of theNote) is not fullID then error "the folder changed while it was being exported"
                                 end if
                                 set htmlContent to body of theNote
-                                set textContent to plaintext of theNote
+                                if exportTextFiles then set textContent to plaintext of theNote
                             end tell
                             set noteTitle to my makeValidFilename(rawTitle)
                             set noteName to my generateFilename(envFilenameFormat, noteTitle, noteID, accountName, folderName, jAccountID of job, jShortAccountID of job, jSafePath of job)
@@ -324,7 +326,9 @@ on run argv
                             if exIndex > 0 then set oldFileName to item exIndex of exFilenames
 
                             if not my writeToFile(POSIX path of (folderRawPath & noteName & ".html"), htmlContent) then error "could not write the raw HTML file"
-                            if not my writeToFile(POSIX path of (folderTextPath & noteName & ".txt"), textContent) then error "could not write the text file"
+                            if exportTextFiles then
+                                if not my writeToFile(POSIX path of (folderTextPath & noteName & ".txt"), textContent) then error "could not write the text file"
+                            end if
                             my handleFilenameChange(envRootDir, subdirPrefix, oldFileName, noteName)
 
                             set changedText to changedText & noteID & tab & fullID & tab & my tsvEscape(noteName) & tab & my tsvEscape(rawTitle) & tab & createdISO & tab & modISO & tab & (noteCreatedDate as string) & tab & (noteModDate as string) & tab & my tsvEscape(jRawAccount of job) & tab & (jAccountFullID of job) & tab & (jFolderID of job) & tab & folderPathField & tab & my tsvEscape(subdirName) & linefeed
