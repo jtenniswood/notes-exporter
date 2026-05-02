@@ -31,6 +31,7 @@ export NOTES_EXPORT_CONVERT_EPUB="${NOTES_EXPORT_CONVERT_EPUB:=false}"
 export NOTES_EXPORT_EPUB_BOOKS="${NOTES_EXPORT_EPUB_BOOKS:=none}"
 export NOTES_EXPORT_EPUB_BOOK_ORDER="${NOTES_EXPORT_EPUB_BOOK_ORDER:=modified}"
 export NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS="${NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS:=separate}"
+export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS="${NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS:=false}"
 export NOTES_EXPORT_EXTRACT_IMAGES="${NOTES_EXPORT_EXTRACT_IMAGES:=true}"
 export NOTES_EXPORT_EXTRACT_DATA="${NOTES_EXPORT_EXTRACT_DATA:=true}"
 export NOTES_EXPORT_FILENAME_FORMAT="${NOTES_EXPORT_FILENAME_FORMAT:=&title-&id}"
@@ -92,6 +93,7 @@ Usage: ${SCRIPT_NAME} [OPTIONS]
 
 Output
   -r, --root-dir DIR             Root directory for exports (default: ~/Downloads/AppleNotesExport)
+      --extract-pdf-attachments  Copy Apple Notes PDF attachments and link them from Markdown
   -m, --convert-markdown         Convert to Markdown
   -p, --convert-pdf              Convert to PDF (needs Google Chrome)
   -w, --convert-word             Convert to Word (needs Pandoc)
@@ -166,6 +168,7 @@ while [[ $# -gt 0 ]]; do
     OPT_SHIFT=1
     case $1 in
         --root-dir|-r)            value_opt NOTES_EXPORT_ROOT_DIR "$1" "$2" ;;
+        --extract-pdf-attachments) bool_opt NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS "$2" ;;
         --convert-markdown|-m)    bool_opt NOTES_EXPORT_CONVERT_TO_MARKDOWN "$2" ;;
         --convert-pdf|-p)         bool_opt NOTES_EXPORT_CONVERT_TO_PDF "$2" ;;
         --convert-word|-w)        bool_opt NOTES_EXPORT_CONVERT_TO_WORD "$2" ;;
@@ -535,6 +538,10 @@ if [[ "$EXPORT_FAILED" != "true" ]]; then
     if [[ "${NOTES_EXPORT_CONVERT_TO_MARKDOWN}" == "true" ]]; then
         echo "Converting to Markdown..."
         run_step markdown "$PYTHON" "$SCRIPT_DIR/convert_to_markdown.py"
+    fi
+    if [[ "$NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS" == "true" ]]; then
+        echo "Extracting PDF attachments..."
+        run_step pdf-attachments "$PYTHON" "$SCRIPT_DIR/extract_pdf_attachments.py"
     fi
     if [[ "${NOTES_EXPORT_CONVERT_TO_PDF}" == "true" ]]; then
         echo "Converting to PDF..."
