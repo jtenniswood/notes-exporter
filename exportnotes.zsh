@@ -31,6 +31,8 @@ export NOTES_EXPORT_CONVERT_EPUB="${NOTES_EXPORT_CONVERT_EPUB:=false}"
 export NOTES_EXPORT_EPUB_BOOKS="${NOTES_EXPORT_EPUB_BOOKS:=none}"
 export NOTES_EXPORT_EPUB_BOOK_ORDER="${NOTES_EXPORT_EPUB_BOOK_ORDER:=modified}"
 export NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS="${NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS:=separate}"
+export NOTES_EXPORT_CONSOLIDATE="${NOTES_EXPORT_CONSOLIDATE:=false}"
+export NOTES_EXPORT_CONSOLIDATED_DIR="${NOTES_EXPORT_CONSOLIDATED_DIR:=}"
 export NOTES_EXPORT_EXPORT_TEXT="${NOTES_EXPORT_EXPORT_TEXT:=true}"
 export NOTES_EXPORT_NOTE_FOLDERS="${NOTES_EXPORT_NOTE_FOLDERS:=false}"
 export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS="${NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS:=false}"
@@ -95,6 +97,8 @@ Usage: ${SCRIPT_NAME} [OPTIONS]
 
 Output
   -r, --root-dir DIR             Root directory for exports (default: ~/Downloads/AppleNotesExport)
+      --consolidate, --amalgamate  Build one notes/ tree containing all formats and metadata
+      --consolidated-dir DIR     Output directory for --consolidate (default: ROOT/notes)
       --export-text              Export plain text files (default: true)
       --note-folders             Put each Markdown note and its attachments in one folder
       --extract-pdf-attachments  Copy Apple Notes PDF attachments and link them from Markdown
@@ -172,6 +176,8 @@ while [[ $# -gt 0 ]]; do
     OPT_SHIFT=1
     case $1 in
         --root-dir|-r)            value_opt NOTES_EXPORT_ROOT_DIR "$1" "$2" ;;
+        --consolidate|--amalgamate) bool_opt NOTES_EXPORT_CONSOLIDATE "$2" ;;
+        --consolidated-dir)       value_opt NOTES_EXPORT_CONSOLIDATED_DIR "$1" "$2" ;;
         --export-text)            bool_opt NOTES_EXPORT_EXPORT_TEXT "$2" ;;
         --note-folders)           bool_opt NOTES_EXPORT_NOTE_FOLDERS "$2" ;;
         --extract-pdf-attachments) bool_opt NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS "$2" ;;
@@ -605,6 +611,11 @@ fi
 if [[ "${NOTES_EXPORT_UPDATE_QDRANT}" == "true" && "$EXPORT_FAILED" != "true" ]]; then
     echo "Syncing notes to Qdrant..."
     run_step qdrant "$PYTHON" "$SCRIPT_DIR/qdrant_integration.py" sync
+fi
+
+if [[ "$NOTES_EXPORT_CONSOLIDATE" == "true" && "$EXPORT_FAILED" != "true" ]]; then
+    echo "Consolidating exported note files..."
+    run_step consolidate "$PYTHON" "$SCRIPT_DIR/consolidate_export.py"
 fi
 
 # ---- Outcome and manifest (always, even after a failure) ----
