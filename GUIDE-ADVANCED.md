@@ -345,7 +345,10 @@ HTML, raw HTML, text, copied attachments, and a `metadata.json` with Apple Notes
 IDs, folder path, filename, created/modified dates, export timestamps, and file
 manifest. Embedded `data:image` HTML images are extracted into the same note
 folder and rewritten to local links. A root `index.json` lists every consolidated
-note.
+note. The destination can be a new directory, an empty directory, or a previous
+bundle from the same source export. If a rebuild fails, the previous bundle is
+preserved. Consolidation includes PDF and Word files created in the same run
+when you enable those conversions.
 
 ```bash
 ./exportnotes.zsh --convert-markdown --note-folders --extract-pdf-attachments --consolidate
