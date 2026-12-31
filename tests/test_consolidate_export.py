@@ -83,3 +83,115 @@ def test_consolidates_note_files_and_metadata(tmp_path, monkeypatch):
     index = json.loads((export_dir / "notes" / "index.json").read_text(encoding="utf-8"))
     assert len(index["notes"]) == 1
     assert index["notes"][0]["path"] == f"{notebook}/{filename}"
+
+
+@pytest.fixture
+def flat_export(tmp_path, monkeypatch):
+    root = tmp_path / "export"
+    (root / "data").mkdir(parents=True)
+    (root / "data" / "Notes.json").write_text(
+        json.dumps({"1": {"filename": "Note-1"}, "2": {"filename": "Metadata-only"}}),
+        encoding="utf-8",
+    )
+    for folder in ("md/Notes/attachments", "html/Notes/attachments", "raw/Notes"):
+        (root / folder).mkdir(parents=True)
+    monkeypatch.setenv("NOTES_EXPORT_ROOT_DIR", str(root))
+    monkeypatch.setenv("NOTES_EXPORT_NOTE_FOLDERS", "false")
+    monkeypatch.setenv("NOTES_EXPORT_USE_SUBDIRS", "true")
+    monkeypatch.delenv("NOTES_EXPORT_CONSOLIDATED_DIR", raising=False)
+    return root
+
+
+def test_flat_bundle_preserves_markdown_attachments_and_both_html_images(flat_export):
+    image = "Note-1-attachment-001.png"
+    pdf = "Note-1-pdf-001-Document.pdf"
+    markdown = f"![Image](./attachments/{image})\n[Document](./attachments/{pdf})"
+    (flat_export / "md/Notes/Note-1.md").write_text(markdown, encoding="utf-8")
+    (flat_export / "md/Notes/attachments" / image).write_bytes(b"processed")
+    (flat_export / "md/Notes/attachments" / pdf).write_bytes(b"pdf")
+    (flat_export / "md/Notes/attachments/Other-pdf-001-Document.pdf").write_bytes(b"other")
+    (flat_export / "html/Notes/attachments" / image).write_bytes(b"processed")
+    (flat_export / "html/Notes/Note-1.html").write_text(
+        f'<img src="./attachments/{image}">', encoding="utf-8"
+    )
+    encoded = base64.b64encode(b"original").decode("ascii")
+    (flat_export / "raw/Notes/Note-1.html").write_text(
+        f'<img src="data:image/png;base64,{encoded}">', encoding="utf-8"
+    )
+
+    consolidate_export()
+
+    target = flat_export / "notes/Notes/Note-1"
+    assert (target / "Note-1.md").read_text() == markdown
+    assert (target / "attachments" / image).read_bytes() == b"processed"
+    assert (target / "attachments" / pdf).read_bytes() == b"pdf"
+    assert f'./{image}' in (target / "Note-1.html").read_text()
+    assert (target / image).read_bytes() == b"processed"
+    original_image = f"Note-1.raw-{image}"
+    assert f'./{original_image}' in (target / "Note-1.raw.html").read_text()
+    assert (target / original_image).read_bytes() == b"original"
+    assert not list(target.rglob("Other*"))
+    assert (target.parent / "Metadata-only/metadata.json").is_file()
+
+
+@pytest.mark.parametrize("destination", ["unrelated", "export", "export/raw", "export/md/subdir", "link"])
+def test_rejects_unsafe_destination(flat_export, monkeypatch, destination):
+    unrelated = flat_export.parent / "unrelated"
+    unrelated.mkdir()
+    personal = unrelated / "personal.txt"
+    personal.write_text("keep")
+    (flat_export.parent / "link").symlink_to(unrelated, target_is_directory=True)
+    monkeypatch.setenv("NOTES_EXPORT_CONSOLIDATED_DIR", str(flat_export.parent / destination))
+
+    with pytest.raises(ValueError, match="Consolidation destination"):
+        consolidate_export()
+
+    assert personal.read_text() == "keep"
+    assert (flat_export / "data/Notes.json").is_file()
+
+
+def test_rebuild_keeps_previous_bundle_on_error(flat_export):
+    consolidate_export()
+    index = flat_export / "notes/index.json"
+    prior = index.read_bytes()
+    (flat_export / "data/Notes.json").write_text("{", encoding="utf-8")
+
+    with pytest.raises(json.JSONDecodeError):
+        consolidate_export()
+
+    assert index.read_bytes() == prior
+    assert not list(flat_export.glob(".notes-consolidate-*"))
+
+
+def test_rebuild_replaces_generated_bundle_and_protects_extra_files(flat_export):
+    consolidate_export()
+    (flat_export / "data/Notes.json").write_text("{}", encoding="utf-8")
+    consolidate_export()
+    bundle = flat_export / "notes"
+    assert json.loads((bundle / "index.json").read_text())["notes"] == []
+    assert not (bundle / "Notes").exists()
+
+    extra = bundle / "personal.txt"
+    extra.write_text("keep")
+    with pytest.raises(ValueError, match="unmanaged file"):
+        consolidate_export()
+    assert extra.read_text() == "keep"
+
+
+def test_failed_swap_restores_previous_bundle(flat_export, monkeypatch):
+    consolidate_export()
+    index = flat_export / "notes/index.json"
+    prior = index.read_bytes()
+    rename = Path.rename
+
+    def fail_publish(source, target):
+        if source.name == "new":
+            raise OSError("simulated rename failure")
+        return rename(source, target)
+
+    monkeypatch.setattr(Path, "rename", fail_publish)
+    with pytest.raises(OSError, match="simulated rename failure"):
+        consolidate_export()
+
+    assert index.read_bytes() == prior
+    assert not list(flat_export.glob(".notes-consolidate-*"))

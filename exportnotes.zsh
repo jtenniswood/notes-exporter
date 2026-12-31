@@ -593,6 +593,8 @@ if [[ "${NOTES_EXPORT_SYNC_ONLY}" == "true" ]]; then
     export NOTES_EXPORT_CONVERT_TO_PDF="false"
     export NOTES_EXPORT_CONVERT_TO_WORD="false"
     export NOTES_EXPORT_SET_FILE_DATES="false"
+    export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS="false"
+    export NOTES_EXPORT_CONSOLIDATE="false"
     export NOTES_EXPORT_SYNC="true"
 fi
 
@@ -647,11 +649,6 @@ fi
 if [[ "${NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS}" == "true" ]]; then
     echo "Extracting PDF attachments..."
     "$PYTHON_CMD" "$SCRIPT_DIR/extract_pdf_attachments.py"
-fi
-
-if [[ "${NOTES_EXPORT_CONSOLIDATE}" == "true" ]]; then
-    echo "Consolidating exported note files..."
-    "$PYTHON_CMD" "$SCRIPT_DIR/consolidate_export.py"
 fi
 
 if [[ "${NOTES_EXPORT_CONVERT_TO_PDF}" == "true" ]]; then
@@ -717,6 +714,11 @@ print(','.join(formats))
             fi
         fi
     fi
+fi
+
+if [[ "${NOTES_EXPORT_CONSOLIDATE}" == "true" ]]; then
+    echo "Consolidating exported note files..."
+    "$PYTHON_CMD" "$SCRIPT_DIR/consolidate_export.py" || exit $?
 fi
 
 # Sync notes to Qdrant vector database if requested
