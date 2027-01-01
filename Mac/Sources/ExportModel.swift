@@ -13,7 +13,8 @@ private struct ExportEvent: Decodable {
     var stage: String?
     var done: Int?
     var total: Int?
-    var processed: Int?
+    var state: String?
+    var status: String?
 }
 
 @MainActor
@@ -23,11 +24,13 @@ final class ExportModel: ObservableObject {
     @Published private(set) var status = "Ready to export"
     @Published private(set) var error: String?
     @Published private(set) var progress: Double?
+    private var awaitingAutomationConsent = false
     @Published private(set) var output: URL?
 
     func start(_ settings: ExportSettings) {
         guard !running else { return }
         error = nil
+        awaitingAutomationConsent = false
         output = nil
         progress = nil
         running = true
@@ -87,7 +90,12 @@ final class ExportModel: ObservableObject {
     }
 
     private func update(_ event: ExportEvent) {
+        if event.type == "permission", event.state == "prompt" || event.state == "timeout" {
+            awaitingAutomationConsent = true
+            status = "Waiting for Apple Notes permission…"
+        }
         if event.type == "stage", let stage = event.stage {
+            if stage == "export", event.status == "started", awaitingAutomationConsent { return }
             let labels = ["export": "Reading Apple Notes…", "images": "Extracting pictures…",
                           "markdown": "Creating Markdown…", "attachments": "Copying original attachments…",
                           "pdf-attachments": "Copying PDF attachments…", "epub": "Creating EPUB books…",
@@ -98,6 +106,10 @@ final class ExportModel: ObservableObject {
             }
         }
         if event.type == "progress", let done = event.done, let total = event.total, total > 0 {
+            if awaitingAutomationConsent, event.stage == "export" {
+                awaitingAutomationConsent = false
+                status = "Reading Apple Notes…"
+            }
             progress = min(1, Double(done) / Double(total))
         }
     }
