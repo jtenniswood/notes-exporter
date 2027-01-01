@@ -6,6 +6,49 @@ For basic export and search, see the [Basic Guide](./GUIDE-BASIC.md).
 
 ## Bidirectional Sync
 
+### Sync with a Markdown destination
+
+In the Mac app, open **Sync**, choose a **Markdown Folder**, then click
+**Preview** or **Sync Now**. You can choose Apple Notes folders and opt in to
+importing new Markdown files.
+
+Use a dedicated directory for notes you want to edit in both Apple Notes and a
+Markdown editor. Install the Python requirements as usual, and install Pandoc
+with `brew install pandoc` to send Markdown edits and new files to Apple Notes.
+Allow the terminal app to control Notes in macOS **Privacy & Security → Automation**.
+
+```bash
+# Preview the first run
+./exportnotes.zsh --sync-destination "$HOME/Documents/Notes Markdown" --sync-dry-run
+
+# Run once now and again whenever either side changes
+./exportnotes.zsh --sync-destination "$HOME/Documents/Notes Markdown"
+
+# Also create Apple Notes from new Markdown files
+./exportnotes.zsh --sync-destination "$HOME/Documents/Notes Markdown" --create-new
+```
+
+- Apple Notes folders map to `Account/Folder/Subfolder/`. Each exported
+  filename includes a suffix derived from the Apple Notes ID. The first level-one
+  heading sets the note title when pushing Markdown edits. Keep a tracked
+  file at its original path when editing it.
+- Use `--filter-accounts`, `--filter-folders`, or `--filter-folder-ids` to limit the scope. With
+  `--create-new`, place new files in the mapped directory for an existing Notes
+  folder. Files at the destination root can also be imported when exactly one
+  Notes folder matches the filters.
+- When both sides change, sync keeps the Markdown file and writes the Apple Notes
+  version beside it as `*.notes-conflict-*.md`. Review both copies, then rerun
+  with `--conflict local` to push your Markdown version or `--conflict remote` to
+  accept the Apple Notes version. Conflict copies can be removed after review.
+- Keep the destination's `.notes-sync.json` file. It records note IDs and the
+  last synced versions. If creation is interrupted, check Apple Notes before
+  clearing that file's corresponding `pending` entry or trying the import again.
+- Destination sync runs once per command. Missing notes and files are reported
+  and the surviving copy is kept. Locked notes and notes with attachments are skipped. Use **Export** in the
+  app to copy notes with attachments.
+
+### Sync back from exports
+
 Edit exported markdown files locally and sync changes back to Apple Notes.
 
 ### Getting Started

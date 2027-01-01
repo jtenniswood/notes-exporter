@@ -79,6 +79,37 @@ struct ExportSmoke {
         }
         print("Native export runner passed settings, processed events, and reported the output folder.")
 
+
+        let syncScript = root.appendingPathComponent("sync.zsh")
+        try #"""
+        [[ "$1" == --venv-dir && -n "$2" ]] || exit 1
+        shift 2
+        [[ "$1" == --sync-destination && "$2" == */'Notes Preview' ]] || exit 1
+        shift 2
+        [[ "$*" == '--json-log --filter-folder-ids x-coredata://TEST/ICFolder/p4 --create-new --sync-dry-run' ]] || exit 1
+        print -r -- '{"type":"stage","stage":"sync","status":"started"}'
+        print -r -- '{"type":"conflicts","path":"Meeting.md","message":"Both sides changed."}'
+        print -r -- '{"type":"summary","pulled":1,"pushed":2,"created":1,"conflicts":1}'
+        exit 2
+        """#.write(to: syncScript, atomically: true, encoding: .utf8)
+        let sync = ExportModel(script: syncScript)
+        let syncSettings = DestinationSyncSettings(
+            destination: destination, folderIDs: settings.folderIDs,
+            createNew: true, conflict: .abort, dryRun: true
+        )
+        sync.startSync(syncSettings)
+        let syncDeadline = ContinuousClock.now + .seconds(10)
+        while sync.running && ContinuousClock.now < syncDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard sync.finished, sync.status == "Sync preview needs attention", sync.error == nil,
+              sync.output == nil, sync.syncSummary?.contains("2 to Notes") == true,
+              sync.syncIssues == ["Meeting.md · Both sides changed."] else {
+            throw CocoaError(.fileReadCorruptFile,
+                             userInfo: [NSLocalizedDescriptionKey: sync.error ?? sync.status])
+        }
+        print("Native sync runner passed folder selection and preview flags, and displayed a conflict.")
+
         let cancellableScript = root.appendingPathComponent("cancellable.zsh")
         let childPIDFile = root.appendingPathComponent("child.pid")
         try #"""

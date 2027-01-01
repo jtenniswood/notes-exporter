@@ -80,6 +80,12 @@ Markdown, HTML, or plain text. Markdown is the default. The same mode is
 available from the command line with
 [`--markdown-only`](GUIDE-ADVANCED.md#markdown-and-original-attachments-snapshot).
 
+Open **Sync** to connect Apple Notes to a dedicated Markdown folder. Choose the
+Notes folders to include, click **Preview** to review changes, and click
+**Sync Now** to apply them. Conflicts keep both versions by default. Pandoc is
+required to push Markdown edits and new files to Notes.
+[Destination sync setup](GUIDE-ADVANCED.md#sync-with-a-markdown-destination).
+
 ## What It Does
 
 **Export** from Apple Notes to multiple formats:
