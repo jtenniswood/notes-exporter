@@ -71,9 +71,9 @@ date to export only notes edited after midnight at the start of that date.
 Choose **Markdown** to save notes as `.md` files with links to separate image
 files, or **PDF** to embed the images in each document. PDF export uses Google
 Chrome. When exporting Markdown, turn on **Attachments** to
-also save original files such as attached PDFs. Expand **Advanced Options**
-for folder layout and sample exports. The app installs its Python dependencies
-into its own virtual environment on the first export.
+also save original files such as attached PDFs. Exports mirror the Apple Notes
+folder structure and put each Markdown note in its own folder. The app installs
+its Python dependencies into its own virtual environment on the first export.
 macOS may ask for permission to read Apple Notes. If macOS blocks the Notes
 database, the app asks Notes to save original attachments through Automation.
 
@@ -81,28 +81,6 @@ Markdown is the default. Both formats create a snapshot in an `md/` or
 `pdf/` folder in the destination. The same mode is available from the
 command line with
 [`--markdown-only`](GUIDE-ADVANCED.md#markdown-and-original-attachments-snapshot).
-
-Open **Sync** to connect Apple Notes to a dedicated Markdown folder. Choose the
-Notes folders to include, click **Preview** to review changes, and click
-**Sync Now** to apply them. Conflicts keep both versions by default. Pandoc is
-required to push Markdown edits and new files to Notes.
-[Destination sync setup](GUIDE-ADVANCED.md#sync-with-a-markdown-destination).
-
-To export from Codex, choose your export settings and open **AI Export…**.
-Click **Enable AI Export**, then paste the copied Codex setup command into
-Terminal and open a new Codex session. The `export_notes` tool uses the saved
-settings and returns the output folder and note count. Ask for a small sample
-with “Export up to one note.” AI exports go into **AI Exports** in your chosen
-destination. Each run creates a new snapshot folder using the format saved
-in the app.
-
-Use **Update Saved Settings** after changing the options you want AI exports
-to use. **Disable AI Export** prevents future calls. macOS may ask you to allow
-the MCP client to control Notes. This app feature runs locally over stdio and
-can export notes without a running web service.
-For exports that take longer than Codex's tool timeout, set
-`tool_timeout_sec = 600` under `[mcp_servers.notes-exporter-app]`
-in Codex's `config.toml`.
 
 ## What It Does
 

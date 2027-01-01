@@ -8,10 +8,6 @@ For basic export and search, see the [Basic Guide](./GUIDE-BASIC.md).
 
 ### Sync with a Markdown destination
 
-In the Mac app, open **Sync**, choose a **Markdown Folder**, then click
-**Preview** or **Sync Now**. You can choose Apple Notes folders and opt in to
-importing new Markdown files.
-
 Use a dedicated directory for notes you want to edit in both Apple Notes and a
 Markdown editor. Install the Python requirements as usual, and install Pandoc
 with `brew install pandoc` to send Markdown edits and new files to Apple Notes.

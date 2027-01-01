@@ -17,7 +17,7 @@
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Notes Exporter reads Apple Notes for exports and updates notes when you sync with a Markdown folder.</string>
+    <string>Notes Exporter reads Apple Notes to export your notes and their attachments.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
