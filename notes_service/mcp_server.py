@@ -239,6 +239,8 @@ class ToolError(Exception):
 
 
 class NotesMcp:
+    tool_entries = TOOLS
+
     def __init__(self, api: Api, read_only: bool = False, clock=time.monotonic):
         self.api = api
         self.read_only = read_only
@@ -266,7 +268,7 @@ class NotesMcp:
         allowed = self.scopes()
         if self.read_only:
             allowed = allowed & {"read"}
-        return [t for t in TOOLS if t["scope"] in allowed]
+        return [t for t in self.tool_entries if t["scope"] in allowed]
 
     # ---- the export ----
     def manifest(self) -> dict:
@@ -374,15 +376,13 @@ class NotesMcp:
     def call_tool(self, params: dict) -> dict:
         name = params.get("name")
         args = params.get("arguments") or {}
-        entry = next((t for t in TOOLS if t["name"] == name), None)
+        entry = next((t for t in self.tool_entries if t["name"] == name), None)
         if entry is None:
             raise _RpcError(-32602, f"unknown tool: {name}")
         if not isinstance(args, dict):
             raise _RpcError(-32602, "arguments must be an object")
         if entry not in self.tools():
-            return _tool_error(f"{name} isn't available: it needs the {entry['scope']!r} scope"
-                               + (" and this server runs --read-only" if self.read_only else
-                                  ", which this server's API key doesn't have (notes-exporter mcp setup --write, or tick it on the web page's MCP tab)"))
+            return _tool_error(self.unavailable_tool(entry))
         unknown = set(args) - set(entry["spec"]["inputSchema"]["properties"])
         if unknown:
             return _tool_error(f"unknown argument(s): {', '.join(sorted(unknown))}")
@@ -403,6 +403,11 @@ class NotesMcp:
             return out
         return {"content": [{"type": "text", "text": out if isinstance(out, str) else _dump(out)}],
                 "isError": False}
+
+    def unavailable_tool(self, entry: dict) -> str:
+        return (f"{entry['name']} isn't available: it needs the {entry['scope']!r} scope"
+                + (" and this server runs --read-only" if self.read_only else
+                   ", which this server's API key doesn't have (notes-exporter mcp setup --write, or tick it on the web page's MCP tab)"))
 
 
 class _RpcError(Exception):
