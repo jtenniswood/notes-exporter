@@ -11,14 +11,17 @@ trap 'rm -rf "$staging"' EXIT
 bundle="$staging/Notes Exporter.app"
 contents="$bundle/Contents"
 exporter="$contents/Resources/Exporter"
+engine="$repo/Engine"
 mkdir -p "$contents/MacOS" "$exporter"
 
-version="$(tr -d '[:space:]' < "$repo/VERSION")"
+version="$(tr -d '[:space:]' < "$engine/VERSION")"
 cp "$repo"/Mac/Info.plist "$contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$contents/Info.plist"
-cp "$repo"/exportnotes.zsh "$repo"/export_notes.scpt "$repo"/sync_notes.scpt \
-   "$repo"/notes_destination_bridge.js "$repo"/requirements.txt "$repo"/VERSION "$repo"/*.py "$exporter/"
+cp "$engine"/exportnotes.zsh "$engine"/export_notes.scpt "$engine"/requirements.txt "$engine"/VERSION \
+   "$engine"/{build_manifest,convert_to_markdown,convert_to_pdf,events,export_layout,export_note_output,extract_images,extract_pdf_attachments,notes_db,notes_export_utils,notes_permission,prune_deleted,tracker_io}.py \
+   "$exporter/"
 swiftc -parse-as-library -O -target "$(uname -m)-apple-macosx14.0" \
+    -module-cache-path "$output/module-cache" \
     "$repo"/Mac/Sources/*.swift -o "$contents/MacOS/NotesExporter"
 codesign --force --sign - "$bundle"
 codesign --verify "$bundle"
