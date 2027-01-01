@@ -1,9 +1,14 @@
 import base64
+import fcntl
 import json
 import os
+import re
 import shutil
+import sys
+import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List, Optional
+from urllib.parse import quote, unquote, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -22,107 +27,149 @@ def _copy_if_exists(source: Path, target: Path) -> Optional[str]:
     return target.name
 
 
-def _read_text(source: Path) -> Optional[str]:
-    for encoding in ("utf-8", "MacRoman", "latin-1"):
-        try:
-            return source.read_text(encoding=encoding)
-        except UnicodeDecodeError:
-            continue
-    return None
+def _bundle_image(folder: Path, name: str, content: bytes, document: Path) -> str:
+    """Reuse identical images and keep conflicting images linked to their own HTML."""
+    target = folder / name
+    if target.exists() and target.read_bytes() != content:
+        target = folder / f"{document.stem}-{name}"
+        index = 2
+        while target.exists() and target.read_bytes() != content:
+            target = folder / f"{document.stem}-{index}-{name}"
+            index += 1
+    if not target.exists():
+        target.write_bytes(content)
+    return target.name
 
 
-def _copy_html_extracting_embedded_images(source: Path, target: Path, filename: str) -> tuple[Optional[str], List[str]]:
-    if not source.exists() or not source.is_file():
-        return None, []
-
-    html_content = _read_text(source)
-    if html_content is None:
-        shutil.copy2(source, target)
-        return target.name, []
-
+def _copy_html(source: Path, target: Path, filename: str, source_root: Path) -> List[str]:
+    source_bytes = source.read_bytes()
+    try:
+        html_content = source_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        html_content = source_bytes.decode("macroman")
     target.parent.mkdir(parents=True, exist_ok=True)
     soup = BeautifulSoup(html_content, "html.parser")
-    extracted: List[str] = []
+    attachments = []
+    embedded_index = 0
 
-    for img_index, img_tag in enumerate(soup.find_all("img"), start=1):
-        img_src = img_tag.get("src", "")
-        if not img_src.startswith("data:image"):
+    for index, tag in enumerate(soup.find_all("img"), start=1):
+        src = tag.get("src", "")
+        if src.startswith("data:image/"):
+            embedded_index += 1
+            header, _, encoded = src.partition(",")
+            match = re.fullmatch(r"data:image/([a-z0-9.+-]+)(?:;[^,]*)?;base64", header, re.I)
+            if not match or not encoded:
+                continue
+            extension = match[1].lower().replace("svg+xml", "svg")
+            try:
+                content = base64.b64decode("".join(encoded.split()), validate=True)
+            except ValueError:
+                print(f"Warning: Could not decode embedded image in {source}")
+                continue
+            name = f"{filename}-attachment-{embedded_index:03d}.{extension}"
+        else:
+            if not src or src.startswith(("/", "#")):
+                continue
+            try:
+                url = urlsplit(src)
+            except ValueError:
+                continue
+            if url.scheme or url.netloc or not url.path:
+                continue
+            image = (source.parent / unquote(url.path)).resolve()
+            if not image.is_relative_to(source_root) or not image.is_file():
+                continue
+            name = image.name
+            if not name.startswith(f"{filename}-attachment-"):
+                name = f"{filename}-attachment-linked-{index:03d}{image.suffix}"
+            content = image.read_bytes()
+
+        attachment = _bundle_image(target.parent, name, content, target)
+        tag["src"] = f"./{quote(attachment)}"
+        attachments.append(attachment)
+
+    target.write_text(str(soup) if attachments else html_content, encoding="utf-8")
+    return attachments
+
+
+def _markdown_path(tracker, notebook: str, filename: str) -> Path:
+    flat = tracker._get_file_path("md", notebook, filename, ".md")
+    bundled = flat.parent / filename / flat.name
+    primary, fallback = (bundled, flat) if tracker._uses_note_folders() else (flat, bundled)
+    return fallback if not primary.is_file() and fallback.is_file() else primary
+
+
+def _copy_markdown_attachments(md_file: Path, target_dir: Path, filename: str) -> List[str]:
+    attachments = []
+    for subdir in (Path("."), Path("attachments")):
+        source_dir = md_file.parent / subdir
+        if not source_dir.is_dir():
             continue
-
-        try:
-            header, image_data = img_src.split(",", 1)
-            image_format = header.split(";")[0].split("/")[1].lower()
-            if image_format == "jpeg":
-                extension = "jpeg"
-            elif image_format == "svg+xml":
-                extension = "svg"
-            else:
-                extension = image_format
-
-            image = base64.b64decode(image_data)
-        except Exception as exc:
-            print(f"Warning: Could not extract embedded image from {source}: {exc}")
-            continue
-
-        image_name = f"{filename}-attachment-{img_index:03d}.{extension}"
-        image_path = target.parent / image_name
-        if not image_path.exists():
-            image_path.write_bytes(image)
-        img_tag["src"] = f"./{image_name}"
-        extracted.append(image_name)
-
-    target.write_text(str(soup), encoding="utf-8")
-    return target.name, extracted
+        for source in sorted(source_dir.iterdir()):
+            if source.suffix.lower() in NOTE_FILE_EXTENSIONS:
+                continue
+            if source.name.startswith((f"{filename}-attachment-", f"{filename}-pdf-")):
+                relative_path = subdir / source.name
+                if _copy_if_exists(source, target_dir / relative_path):
+                    attachments.append(relative_path.as_posix())
+    return attachments
 
 
-def _output_path(root: Path, export_type: str, notebook: str, filename: str, extension: str) -> Path:
-    if os.getenv("NOTES_EXPORT_USE_SUBDIRS", "true").lower() == "true":
-        return root / export_type / notebook / f"{filename}{extension}"
-    return root / export_type / f"{filename}{extension}"
+def _within(path: Path, directory: Path) -> bool:
+    """Check containment, including case aliases on case-insensitive volumes."""
+    if path.is_relative_to(directory):
+        return True
+    if not directory.exists():
+        return False
+    return any(parent.exists() and parent.samefile(directory) for parent in (path, *path.parents))
 
 
-def _markdown_path(root: Path, notebook: str, filename: str) -> Path:
-    candidates = []
-    if os.getenv("NOTES_EXPORT_USE_SUBDIRS", "true").lower() == "true":
-        candidates.extend(
-            [
-                root / "md" / notebook / filename / f"{filename}.md",
-                root / "md" / notebook / f"{filename}.md",
-            ]
-        )
-    else:
-        candidates.extend(
-            [
-                root / "md" / filename / f"{filename}.md",
-                root / "md" / f"{filename}.md",
-            ]
-        )
+def _validate_destination(destination: Path, source_root: Path):
+    if destination.is_symlink():
+        raise ValueError(f"Consolidation destination is a symbolic link: {destination}")
 
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    return candidates[0]
+    resolved = destination.resolve()
+    input_dirs = [
+        (source_root / name).resolve()
+        for name in ("data", "raw", "html", "text", "md", "pdf", "docx")
+    ]
+    if _within(source_root, resolved) or any(
+        _within(path, resolved) or _within(resolved, path) for path in input_dirs
+    ):
+        raise ValueError(f"Consolidation destination overlaps the source export: {destination}")
 
+    if not destination.exists():
+        return
+    if not destination.is_dir():
+        raise ValueError(f"Consolidation destination is not a directory: {destination}")
+    if not any(destination.iterdir()):
+        return
 
-def _note_folder(root: Path, notebook: str, filename: str) -> Path:
-    if os.getenv("NOTES_EXPORT_NOTE_FOLDERS", "false").lower() == "true":
-        return _markdown_path(root, notebook, filename).parent
-    return _markdown_path(root, notebook, filename).parent
+    # Recognize existing bundles through their index and per-note file manifests.
+    try:
+        index = json.loads((destination / "index.json").read_text(encoding="utf-8"))
+        if Path(index["sourceRoot"]).resolve() != source_root:
+            raise ValueError("source export changed")
+        managed = {Path("index.json")}
+        for note in index["notes"]:
+            directory = Path(note["path"])
+            metadata_path = directory / "metadata.json"
+            if directory.is_absolute() or ".." in directory.parts:
+                raise ValueError("invalid note path")
+            if not (destination / metadata_path).resolve().is_relative_to(resolved):
+                raise ValueError("metadata outside destination")
+            metadata = json.loads((destination / metadata_path).read_text(encoding="utf-8"))
+            managed.add(metadata_path)
+            for value in metadata.get("files", {}).values():
+                names = value if isinstance(value, list) else [value]
+                for name in names:
+                    managed.add(directory / name)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"Consolidation destination is not a recognized bundle: {destination}") from exc
 
-
-def _iter_attachment_files(note_folder: Path, filename: str) -> Iterable[Path]:
-    if not note_folder.exists():
-        return []
-
-    files: List[Path] = []
-    for candidate in note_folder.iterdir():
-        if not candidate.is_file():
-            continue
-        if candidate.suffix.lower() in NOTE_FILE_EXTENSIONS:
-            continue
-        if candidate.name.startswith(f"{filename}-attachment-") or candidate.name.startswith(f"{filename}-pdf-"):
-            files.append(candidate)
-    return sorted(files)
+    for entry in destination.rglob("*"):
+        if entry.is_symlink() or (not entry.is_dir() and entry.relative_to(destination) not in managed):
+            raise ValueError(f"Consolidation destination contains an unmanaged file: {entry}")
 
 
 def _note_metadata(note_id: str, notebook: str, note_info: Dict[str, Any], files: Dict[str, Any]) -> Dict[str, Any]:
@@ -143,111 +190,134 @@ def _note_metadata(note_id: str, notebook: str, note_info: Dict[str, Any], files
     return {key: value for key, value in metadata.items() if value not in (None, {}, [])}
 
 
-def consolidate_export():
-    tracker = get_tracker()
-    root = Path(tracker.root_directory)
-    consolidated_dir = os.getenv("NOTES_EXPORT_CONSOLIDATED_DIR", "")
-    consolidated_root = Path(consolidated_dir).expanduser() if consolidated_dir else root / "notes"
+def _build_bundle(tracker, root: Path, destination: Path, staged: Path):
+    index = {"root": str(destination), "sourceRoot": str(root), "notes": []}
+    data_files = sorted(tracker.get_all_data_files())
+    if not data_files:
+        raise ValueError(f"No tracking files found in {tracker.data_directory}")
 
-    if consolidated_root.exists():
-        shutil.rmtree(consolidated_root)
-    consolidated_root.mkdir(parents=True, exist_ok=True)
-
-    index = {
-        "root": str(consolidated_root),
-        "sourceRoot": str(root),
-        "notes": [],
-    }
-
-    note_count = 0
+    include_deleted = os.getenv("NOTES_EXPORT_INCLUDE_DELETED", "false").lower() == "true"
     attachment_count = 0
+    for json_file in data_files:
+        # Fail the rebuild if a tracking file is unreadable instead of dropping its notes.
+        notebook_data = json.loads(json_file.read_text(encoding="utf-8"))
+        if not isinstance(notebook_data, dict) or any(
+            not isinstance(info, dict) for info in notebook_data.values()
+        ):
+            raise ValueError(f"Invalid note tracking data in {json_file}")
 
-    for json_file in tracker.get_all_data_files():
-        notebook = tracker.notebook_name_from_data_file(json_file)
-        notebook_data = tracker.load_notebook_data(json_file)
-
-        for note_id, note_info in sorted(notebook_data.items(), key=lambda item: item[1].get("filename", "")):
-            if "deletedDate" in note_info and os.getenv("NOTES_EXPORT_INCLUDE_DELETED", "false").lower() != "true":
+        for note_id, note_info in sorted(notebook_data.items(), key=lambda item: str(item[1].get("filename", ""))):
+            if "deletedDate" in note_info and not include_deleted:
                 continue
 
             filename = note_info.get("filename", f"note-{note_id}")
-            target_dir = consolidated_root / notebook / filename
+            if not isinstance(filename, str) or filename in ("", ".", "..") or Path(filename).name != filename:
+                raise ValueError(f"Invalid note filename in {json_file}: {filename!r}")
+            notebook = tracker.subdir_for(json_file, note_info)
+            notebook_path = Path(notebook)
+            if notebook_path.is_absolute() or ".." in notebook_path.parts:
+                raise ValueError(f"Invalid notebook path in {json_file}: {notebook!r}")
+            target_dir = staged / notebook_path / filename
+            target_dir.mkdir(parents=True, exist_ok=True)
+            if (target_dir / "metadata.json").exists():
+                raise ValueError(f"Multiple notes use the same bundle path: {notebook}/{filename}")
+
             files: Dict[str, Any] = {}
-            attachments: List[str] = []
+            md_file = _markdown_path(tracker, notebook, filename)
+            if _copy_if_exists(md_file, target_dir / md_file.name):
+                files["markdown"] = md_file.name
+            attachments = _copy_markdown_attachments(md_file, target_dir, filename)
 
-            md_file = _markdown_path(root, notebook, filename)
-            md_copied = _copy_if_exists(md_file, target_dir / f"{filename}.md")
-            if md_copied:
-                files["markdown"] = md_copied
+            for folder, key, suffix in (
+                ("html", "html", ".html"),
+                ("raw", "rawHtml", ".raw.html"),
+            ):
+                source = tracker._get_file_path(folder, notebook, filename, ".html")
+                if source.is_file():
+                    target = target_dir / f"{filename}{suffix}"
+                    attachments.extend(_copy_html(source, target, filename, (root / folder).resolve()))
+                    files[key] = target.name
 
-            html_file = _output_path(root, "html", notebook, filename, ".html")
-            html_copied, html_embedded = _copy_html_extracting_embedded_images(
-                html_file, target_dir / f"{filename}.html", filename
-            )
-            if html_copied:
-                files["html"] = html_copied
-            attachments.extend(html_embedded)
+            for folder, key, extension, target_suffix in (
+                ("text", "text", ".txt", ".txt"),
+                ("pdf", "exportPdf", ".pdf", ".export.pdf"),
+                ("docx", "word", ".docx", ".docx"),
+                ("epub", "epub", ".epub", ".epub"),
+            ):
+                source = tracker._get_file_path(folder, notebook, filename, extension)
+                copied = _copy_if_exists(source, target_dir / f"{filename}{target_suffix}")
+                if copied:
+                    files[key] = copied
 
-            raw_file = _output_path(root, "raw", notebook, filename, ".html")
-            raw_copied, raw_embedded = _copy_html_extracting_embedded_images(
-                raw_file, target_dir / f"{filename}.raw.html", filename
-            )
-            if raw_copied:
-                files["rawHtml"] = raw_copied
-            for embedded in raw_embedded:
-                if embedded not in attachments:
-                    attachments.append(embedded)
-
-            text_file = _output_path(root, "text", notebook, filename, ".txt")
-            text_copied = _copy_if_exists(text_file, target_dir / f"{filename}.txt")
-            if text_copied:
-                files["text"] = text_copied
-
-            converted_pdf = _output_path(root, "pdf", notebook, filename, ".pdf")
-            pdf_copied = _copy_if_exists(converted_pdf, target_dir / f"{filename}.export.pdf")
-            if pdf_copied:
-                files["exportPdf"] = pdf_copied
-
-            converted_docx = _output_path(root, "docx", notebook, filename, ".docx")
-            docx_copied = _copy_if_exists(converted_docx, target_dir / f"{filename}.docx")
-            if docx_copied:
-                files["word"] = docx_copied
-
-            for attachment in _iter_attachment_files(_note_folder(root, notebook, filename), filename):
-                copied = _copy_if_exists(attachment, target_dir / attachment.name)
-                if copied and copied not in attachments:
-                    attachments.append(copied)
-
+            attachments = sorted(set(attachments))
             if attachments:
                 files["attachments"] = attachments
                 attachment_count += len(attachments)
 
             metadata = _note_metadata(note_id, notebook, note_info, files)
             (target_dir / "metadata.json").write_text(
-                json.dumps(metadata, indent=2, sort_keys=True),
-                encoding="utf-8",
+                json.dumps(metadata, indent=2, sort_keys=True), encoding="utf-8"
             )
+            index["notes"].append({
+                "noteId": note_id,
+                "notebook": notebook,
+                "filename": filename,
+                "path": str(target_dir.relative_to(staged)),
+                "fileCount": sum(len(value) if isinstance(value, list) else 1 for value in files.values()),
+                "attachmentCount": len(attachments),
+            })
 
-            index["notes"].append(
-                {
-                    "noteId": note_id,
-                    "notebook": notebook,
-                    "filename": filename,
-                    "path": str(target_dir.relative_to(consolidated_root)),
-                    "fileCount": sum(1 if not isinstance(value, list) else len(value) for value in files.values()),
-                    "attachmentCount": len(attachments),
-                }
-            )
-            note_count += 1
-
-    (consolidated_root / "index.json").write_text(
-        json.dumps(index, indent=2, sort_keys=True),
-        encoding="utf-8",
+    (staged / "index.json").write_text(
+        json.dumps(index, indent=2, sort_keys=True), encoding="utf-8"
     )
+    return len(index["notes"]), attachment_count
 
-    print(f"Consolidated {note_count} note(s) into {consolidated_root}")
+
+def consolidate_export():
+    tracker = get_tracker()
+    root = Path(tracker.root_directory).resolve()
+    custom_dir = os.getenv("NOTES_EXPORT_CONSOLIDATED_DIR")
+    destination = Path(custom_dir).expanduser().absolute() if custom_dir else root / "notes"
+    _validate_destination(destination, root)
+    destination = destination.resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    workspace = Path(tempfile.mkdtemp(prefix=".notes-consolidate-", dir=destination.parent))
+    staged = workspace / "new"
+    backup = workspace / "previous"
+    try:
+        staged.mkdir()
+        note_count, attachment_count = _build_bundle(tracker, root, destination, staged)
+
+        # Serialize swaps by exporters targeting the same parent directory.
+        parent_fd = os.open(destination.parent, os.O_RDONLY)
+        try:
+            fcntl.flock(parent_fd, fcntl.LOCK_EX)
+            _validate_destination(destination, root)
+            try:
+                if destination.exists():
+                    destination.rename(backup)
+                staged.rename(destination)
+            except BaseException:
+                if backup.exists() and not destination.exists():
+                    backup.rename(destination)
+                raise
+        finally:
+            os.close(parent_fd)
+
+        if backup.exists():
+            shutil.rmtree(backup)
+    finally:
+        if not backup.exists():
+            shutil.rmtree(workspace)
+
+    print(f"Consolidated {note_count} note(s) into {destination}")
     print(f"Copied {attachment_count} attachment(s)")
 
 
 if __name__ == "__main__":
-    consolidate_export()
+    try:
+        consolidate_export()
+    except (OSError, ValueError) as exc:
+        print(f"Error consolidating notes: {exc}", file=sys.stderr)
+        sys.exit(1)

@@ -2,13 +2,14 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 from urllib.parse import quote
 
-from notes_export_utils import get_tracker
+from notes_export_utils import file_sha256, get_tracker
 
 
 NOTES_DATA_DIR = Path.home() / "Library" / "Group Containers" / "group.com.apple.notes"
@@ -276,10 +277,12 @@ def _append_links(md_file: Path, written_files: List[str]):
         links = [f"- [{name}](./{quote(name)})" for name in written_files]
     else:
         links = [f"- [{name}](./attachments/{quote(name)})" for name in written_files]
-    md_file.write_text(_replace_managed_block(content, links), encoding="utf-8")
+    updated = _replace_managed_block(content, links)
+    if updated != content:
+        md_file.write_text(updated, encoding="utf-8")
 
 
-def extract_pdf_attachments():
+def extract_pdf_attachments() -> int:
     tracker = get_tracker()
     notes_dir = _notes_data_dir()
 
@@ -288,13 +291,13 @@ def extract_pdf_attachments():
     except PermissionError as exc:
         print(f"Error: Cannot read Apple Notes data: {exc}")
         print("Grant Full Disk Access to Terminal/Codex, or set NOTES_EXPORT_NOTES_DATA_DIR to a readable copy of group.com.apple.notes.")
-        return
+        return 1
     except FileNotFoundError as exc:
         print(f"Error: {exc}")
-        return
+        return 1
     except sqlite3.Error as exc:
         print(f"Error reading Apple Notes database: {exc}")
-        return
+        return 1
 
     by_note: Dict[str, List[PdfAttachment]] = {}
     for attachment in attachments:
@@ -302,7 +305,7 @@ def extract_pdf_attachments():
 
     if not by_note:
         print("No PDF attachments found.")
-        return
+        return 0
 
     exported_count = 0
     linked_count = 0
@@ -310,12 +313,13 @@ def extract_pdf_attachments():
     for json_file in tracker.get_all_data_files():
         notebook_data = tracker.load_notebook_data(json_file)
 
+        hashes_changed = False
         for note_id, note_info in notebook_data.items():
-            folder_name = tracker.subdir_for(json_file, note_info)
             if "deletedDate" in note_info or note_id not in by_note:
                 continue
 
             filename = note_info.get("filename", f"note-{note_id}")
+            folder_name = tracker.subdir_for(json_file, note_info)
             md_file = tracker.get_output_path("md", folder_name, filename, ".md")
             if not md_file.exists():
                 print(f"Skipping PDF links for {filename}: Markdown file not found")
@@ -326,12 +330,22 @@ def extract_pdf_attachments():
                 written_files.append(_write_attachment(attachment, md_file, filename, index))
                 exported_count += 1
 
+            before = file_sha256(md_file)
             _append_links(md_file, written_files)
+            after = file_sha256(md_file)
+            for key in ("markdownHash", "localFileHashAtLastSync"):
+                if before != after and note_info.get(key) == before:
+                    note_info[key] = after
+                    hashes_changed = True
             linked_count += 1
             print(f"Linked {len(written_files)} PDF attachment(s): {md_file}")
 
+        if hashes_changed:
+            tracker.save_notebook_data(json_file, notebook_data)
+
     print(f"Exported {exported_count} PDF attachment(s) into {linked_count} Markdown note(s).")
+    return 0
 
 
 if __name__ == "__main__":
-    extract_pdf_attachments()
+    sys.exit(extract_pdf_attachments())

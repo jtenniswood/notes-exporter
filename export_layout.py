@@ -25,6 +25,14 @@ def uses_subdirs() -> bool:
     return os.getenv("NOTES_EXPORT_USE_SUBDIRS", "true").lower() == "true"
 
 
+def note_folders() -> bool:
+    return os.getenv("NOTES_EXPORT_NOTE_FOLDERS", "false").lower() == "true"
+
+
+def markdown_dir(folder: Path, filename: str) -> Path:
+    return folder / filename if note_folders() else folder
+
+
 def record_subdir(tracker_stem: str, rec: dict) -> str:
     if isinstance(rec.get("subdir"), str):
         return rec["subdir"]
@@ -33,10 +41,9 @@ def record_subdir(tracker_stem: str, rec: dict) -> str:
 
 def note_dir(root: Path, fmt: str, tracker_stem: str, rec: dict) -> Path:
     base = root / FORMATS[fmt][0]
-    if not uses_subdirs():
-        return base
-    sub = record_subdir(tracker_stem, rec)
-    return base / sub if sub else base
+    if uses_subdirs():
+        base = base / record_subdir(tracker_stem, rec)
+    return markdown_dir(base, rec["filename"]) if fmt == "md" else base
 
 
 def output_paths(root: Path, tracker_stem: str, rec: dict) -> Dict[str, Path]:
@@ -53,13 +60,13 @@ def attachment_files(root: Path, tracker_stem: str, rec: dict) -> List[Path]:
     if not filename:
         return []
     found = []
-    prefix = f"{filename}-attachment-"
+    prefixes = (f"{filename}-attachment-", f"{filename}-pdf-")
     for fmt in ATTACHMENT_FORMATS:
         folder = note_dir(root, fmt, tracker_stem, rec)
         for directory in (folder / "attachments", folder):
             if directory.is_dir():
                 found.extend(p for p in directory.iterdir()
-                             if p.is_file() and p.name.startswith(prefix))
+                             if p.is_file() and p.name.startswith(prefixes))
     return sorted(found)
 
 

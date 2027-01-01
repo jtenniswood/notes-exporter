@@ -47,10 +47,11 @@ def _current_paths(root: Path) -> set:
     """Every output path of a live note (never delete one of these)."""
     keep = set()
     for json_file, data in iter_trackers(root):
+        tracker = json_file.relative_to(root / "data").with_suffix("").as_posix()
         for rec in data.values():
             if "deletedDate" not in rec:
-                keep.update(output_paths(root, json_file.stem, rec).values())
-                keep.update(attachment_files(root, json_file.stem, rec))
+                keep.update(output_paths(root, tracker, rec).values())
+                keep.update(attachment_files(root, tracker, rec))
     return keep
 
 
@@ -59,6 +60,7 @@ def prune(root: Path, moved: bool, deleted: bool, dry_run: bool = False) -> dict
     keep = _current_paths(root)
     stamp = now_stamp()
     for json_file, data in iter_trackers(root):
+        tracker = json_file.relative_to(root / "data").with_suffix("").as_posix()
         changed = False
         for note_id, rec in data.items():
             if "deletedDate" not in rec or rec.get("prunedDate"):
@@ -67,8 +69,8 @@ def prune(root: Path, moved: bool, deleted: bool, dry_run: bool = False) -> dict
             if not ((is_move and moved) or (not is_move and deleted)):
                 continue
             removed: List[str] = []
-            candidates = list(output_paths(root, json_file.stem, rec).items())
-            candidates += [("attachment", p) for p in attachment_files(root, json_file.stem, rec)]
+            candidates = list(output_paths(root, tracker, rec).items())
+            candidates += [("attachment", p) for p in attachment_files(root, tracker, rec)]
             for fmt, path in candidates:
                 if path in keep or not path.is_file():
                     continue

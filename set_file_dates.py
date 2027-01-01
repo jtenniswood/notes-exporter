@@ -15,6 +15,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from export_layout import markdown_dir
 from tracker_io import tracker_files
 
 
@@ -135,6 +136,8 @@ def process_notebook_data(data_file, root_dir, use_subdirs, subdir_name=None):
             else:
                 file_path = root_dir / format_dir / file_name
 
+            if format_dir == "md":
+                file_path = markdown_dir(file_path.parent, filename) / file_path.name
             if file_path.exists():
                 if set_file_dates(str(file_path), created_date, modified_date):
                     files_updated += 1
@@ -166,7 +169,7 @@ def main():
         if json_file.name == 'export_stats.tmp':
             continue
 
-        subdir_name = json_file.stem
+        subdir_name = json_file.relative_to(data_dir).with_suffix("").as_posix()
         files_updated = process_notebook_data(json_file, root_dir, use_subdirs, subdir_name)
         if files_updated > 0:
             print(f"  {subdir_name}: updated {files_updated} files")

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -76,6 +77,11 @@ def test_extracts_pdf_and_adds_markdown_links(tmp_path, monkeypatch):
     md_file = export_dir / "md" / notebook / "Test-Note-1.md"
     md_file.write_text("# Test Note\n\nBody\n", encoding="utf-8")
 
+    tracker_file = export_dir / "data" / f"{notebook}.json"
+    tracker_data = json.loads(tracker_file.read_text())
+    tracker_data["1"]["markdownHash"] = hashlib.sha256(md_file.read_bytes()).hexdigest()
+    tracker_file.write_text(json.dumps(tracker_data))
+
     monkeypatch.setenv("NOTES_EXPORT_ROOT_DIR", str(export_dir))
     monkeypatch.setenv("NOTES_EXPORT_NOTES_DATA_DIR", str(notes_dir))
     monkeypatch.setenv("NOTES_EXPORT_USE_SUBDIRS", "true")
@@ -87,6 +93,8 @@ def test_extracts_pdf_and_adds_markdown_links(tmp_path, monkeypatch):
 
     content = md_file.read_text(encoding="utf-8")
     assert START_MARKER in content
+    updated = json.loads(tracker_file.read_text())["1"]["markdownHash"]
+    assert updated == hashlib.sha256(md_file.read_bytes()).hexdigest()
     assert "- [Test-Note-1-pdf-001-Original-Contract.pdf](./attachments/Test-Note-1-pdf-001-Original-Contract.pdf)" in content
 
 

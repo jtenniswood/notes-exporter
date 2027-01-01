@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 
+from export_layout import markdown_dir, note_folders
 from tracker_io import is_clean_utf8, tracker_files  # noqa: F401 (is_clean_utf8 re-exported)
 
 def decode_note_bytes(data: bytes) -> str:
@@ -204,7 +205,7 @@ class NotesExportTracker:
 
     def _uses_note_folders(self) -> bool:
         """Check if each Markdown note should be placed in its own folder."""
-        return os.getenv('NOTES_EXPORT_NOTE_FOLDERS', 'false').lower() == 'true'
+        return note_folders()
     
     def mark_note_exported(self, json_file_path: str, note_id: str, export_type: str,
                            extra: Optional[Dict[str, Any]] = None):
@@ -222,23 +223,12 @@ class NotesExportTracker:
     
     def get_output_path(self, export_type: str, folder_name: str, filename: str, extension: str) -> Path:
         """Get the output path for a converted file"""
-        output_folder = os.path.join(self.root_directory, export_type)
-        
-        if self._uses_subdirs() and export_type == 'md' and self._uses_note_folders():
-            output_path = Path(output_folder) / folder_name / filename / f"{filename}{extension}"
-        elif self._uses_subdirs():
-            output_path = Path(output_folder) / folder_name / f"{filename}{extension}"
-        else:
-            if export_type == 'md' and self._uses_note_folders():
-                output_path = Path(output_folder) / filename / f"{filename}{extension}"
-            else:
-                output_path = Path(output_folder) / f"{filename}{extension}"
-        
-        # Ensure output directory exists
+        output_path = self._get_file_path(export_type, folder_name, filename, extension)
+        if export_type == 'md':
+            output_path = markdown_dir(output_path.parent, filename) / output_path.name
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        
         return output_path
-    
+
     def copy_attachments(self, source_file: Path, output_file: Path):
         """Copy attachments folder from source to output location"""
         import shutil
@@ -265,7 +255,7 @@ class NotesExportTracker:
 
             if note_folder_mode and output_attachments.exists():
                 for attachment in output_attachments.iterdir():
-                    if "-attachment-" not in attachment.name:
+                    if not attachment.name.startswith(attachment_prefix):
                         continue
                     if attachment.is_dir():
                         shutil.rmtree(attachment)

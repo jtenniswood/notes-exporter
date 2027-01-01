@@ -9,6 +9,7 @@ from urllib.parse import unquote
 
 from bs4 import BeautifulSoup
 
+from export_layout import markdown_dir
 from notes_export_utils import NotesExportTracker, get_tracker
 from sync_notes_bridge import create_note, get_modified_date, update_note
 from sync_settings import load_settings, apply_cli_overrides
@@ -168,7 +169,10 @@ def find_new_local_files(tracker: NotesExportTracker) -> List[Dict[str, Any]]:
         if not md_folder.exists():
             continue
 
-        for md_file in md_folder.glob("*.md"):
+        pattern = "*/*.md" if tracker._uses_note_folders() else "*.md"
+        for md_file in md_folder.glob(pattern):
+            if tracker._uses_note_folders() and md_file.parent.name != md_file.stem:
+                continue
             if md_file.suffix == ".md" and not md_file.name.endswith(".conflict.md"):
                 stem = md_file.stem
                 if stem not in known_filenames:
@@ -226,7 +230,7 @@ class SyncEngine:
         # Process existing notes
         for json_file in self.tracker.get_all_data_files():
             notebook_data = self.tracker.load_notebook_data(json_file)
-            folder_name = json_file.stem
+            folder_name = self.tracker.notebook_name_from_data_file(json_file)
 
             # Apply folder/account filters
             if folder_filter or account_filter:
@@ -256,8 +260,8 @@ class SyncEngine:
             return None
         md_root = Path(self.tracker.root_directory) / "md"
         if self.tracker._uses_subdirs():
-            return md_root / self.tracker.subdir_for(folder_name, note_info) / f"{filename}.md"
-        return md_root / f"{filename}.md"
+            md_root = md_root / self.tracker.subdir_for(folder_name, note_info)
+        return markdown_dir(md_root, filename) / f"{filename}.md"
 
     def _process_note(self, note_id: str, note_info: Dict,
                       folder_name: str, json_file: Path):
