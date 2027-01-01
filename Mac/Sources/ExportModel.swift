@@ -9,6 +9,7 @@ private struct ExportEvent: Decodable {
     var total: Int?
     var state: String?
     var status: String?
+    var reason: String?
 }
 
 @MainActor
@@ -18,6 +19,7 @@ final class ExportModel: ObservableObject {
     private var exportProcess: Process?
     @Published private(set) var status = "Ready to export"
     @Published private(set) var error: String?
+    @Published private(set) var warning: String?
     @Published private(set) var progress: Double?
     private var awaitingAutomationConsent = false
     @Published private(set) var output: URL?
@@ -97,6 +99,7 @@ final class ExportModel: ObservableObject {
     func start(_ settings: ExportSettings) {
         guard !running else { return }
         error = nil
+        warning = nil
         guard checkDestination(settings.destination) else { return }
         cancelling = false
         awaitingAutomationConsent = false
@@ -184,7 +187,7 @@ final class ExportModel: ObservableObject {
             } else {
                 status = "Export needs attention"
                 let details = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-                error = failureMessage(code: process.terminationStatus, log: details, mode: settings.mode)
+                error = failureMessage(code: process.terminationStatus, log: details)
             }
         } catch {
             if cancelling {
@@ -197,6 +200,9 @@ final class ExportModel: ObservableObject {
     }
 
     private func update(_ event: ExportEvent) {
+        if event.type == "warning", event.reason == "notes_storage_denied" {
+            warning = "Some original attachments couldn’t be copied. The notes and available files were exported."
+        }
         if event.type == "permission", event.state == "prompt" || event.state == "timeout" {
             awaitingAutomationConsent = true
             status = "Waiting for Apple Notes permission…"
@@ -204,7 +210,7 @@ final class ExportModel: ObservableObject {
         if event.type == "stage", let stage = event.stage {
             if stage == "export", event.status == "started", awaitingAutomationConsent { return }
             let labels = ["export": "Reading Apple Notes…", "images": "Extracting pictures…",
-                          "markdown": "Creating Markdown…", "attachments": "Copying original attachments…",
+                          "markdown": "Preparing notes…", "note-output": "Formatting notes…", "attachments": "Copying original attachments…",
                           "pdf-attachments": "Copying PDF attachments…", "epub": "Creating EPUB books…",
                           "pdf": "Creating PDF documents…", "word": "Creating Word documents…"]
             if let label = labels[stage] {
@@ -221,17 +227,15 @@ final class ExportModel: ObservableObject {
         }
     }
 
-    private func failureMessage(code: Int32, log: String, mode: ExportMode) -> String {
+    private func failureMessage(code: Int32, log: String) -> String {
         if code == 3 {
             return "Allow Notes Exporter to control Apple Notes in System Settings under Privacy & Security → Automation."
         }
         if log.contains("Cannot read Apple Notes data") {
-            return mode == .markdownOnly
-                ? "macOS blocked access to original attachments. Turn off Include Original Attachments in Advanced Options to export notes and inline pictures."
-                : "macOS blocked access to original attachments. Turn off Copy Original Attachments to export the other selected formats."
+            return "macOS blocked access to the original attachments stored by Apple Notes."
         }
-        if log.contains("md already exists") {
-            return "Choose a destination that does not already contain an md folder."
+        if log.contains("The snapshot folder already exists") || log.contains("md already exists") {
+            return "Choose a fresh destination for this snapshot, or move the existing export to another folder."
         }
         let reason = log.split(separator: "\n").last { $0.hasPrefix("Error:") || $0.hasPrefix("Warning: step") }
         return reason.map(String.init) ?? "The exporter stopped with exit code \(code)."

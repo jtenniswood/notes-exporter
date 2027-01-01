@@ -25,6 +25,7 @@
 
 on run argv
     if item 1 of argv is "--list-folders" then return my listNotesFolders()
+    if item 1 of argv is "--save-attachments" then return my saveNoteAttachments(item 2 of argv, item 3 of argv, items 4 thru -1 of argv)
     set envRootDir to item 1 of argv
     set envNoteLimit to item 2 of argv
     set envNoteLimitPerFolder to item 3 of argv
@@ -444,6 +445,39 @@ on listNotesFolders()
     end timeout
     return my joinList(rows, linefeed)
 end listNotesFolders
+
+on saveNoteAttachments(destination, pdfOnly, noteIDs)
+    set rows to {}
+    with timeout of 30 seconds
+        repeat with ni from 1 to count of noteIDs
+            set noteID to item ni of noteIDs
+            try
+                tell application "Notes"
+                    set theNote to note id noteID
+                    set noteAttachments to attachments of theNote
+                    repeat with ai from 1 to count of noteAttachments
+                        set itemRef to item ai of noteAttachments
+                        set fileName to name of itemRef
+                        if fileName is not missing value and fileName is not "" then
+                            if pdfOnly is not "true" or fileName ends with ".pdf" then
+                                set savedName to (ni as text) & "-" & (ai as text)
+                                try
+                                    save itemRef in (POSIX file (destination & "/" & savedName))
+                                    set end of rows to (ni as text) & tab & savedName & tab & my tsvEscape(fileName)
+                                on error
+                                    set end of rows to "failed"
+                                end try
+                            end if
+                        end if
+                    end repeat
+                end tell
+            on error
+                set end of rows to "failed"
+            end try
+        end repeat
+    end timeout
+    return my joinList(rows, linefeed)
+end saveNoteAttachments
 
 on folderPathNames(fi, folderIDs, folderNames, parentIDs)
     set pathNames to {item fi of folderNames}
