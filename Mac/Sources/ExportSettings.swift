@@ -17,7 +17,7 @@ struct ExportSettings {
     var pdf: Bool
     var word: Bool
     var epub: Bool
-    var pdfAttachments: Bool
+    var customOriginalAttachments: Bool
     var originalAttachments: Bool
     var folderIDs: String
     var noteLimit: Int?
@@ -32,7 +32,8 @@ struct ExportSettings {
         } else {
             args += ["--convert-markdown", String(markdown), "--export-text", String(text),
                      "--convert-pdf", String(pdf), "--convert-word", String(word),
-                     "--convert-epub", String(epub), "--extract-pdf-attachments", String(pdfAttachments)]
+                     "--convert-epub", String(epub),
+                     "--extract-original-attachments", String(markdown && customOriginalAttachments)]
         }
         if !folderIDs.isEmpty { args += ["--filter-folder-ids", folderIDs] }
         if let noteLimit { args += ["--note-limit", String(noteLimit)] }

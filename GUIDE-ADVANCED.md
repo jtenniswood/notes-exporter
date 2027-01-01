@@ -328,6 +328,17 @@ If macOS blocks access to `~/Library/Group Containers/group.com.apple.notes`,
 grant Full Disk Access to your terminal app, or set `NOTES_EXPORT_NOTES_DATA_DIR`
 to a readable copy of that folder.
 
+### Original Attachments
+
+Use `--extract-original-attachments` to export Markdown with inline pictures and
+copy original files available on the Mac, including pictures and PDFs. In the
+Mac app, choose **Custom Formats → Markdown → Copy Original Attachments**.
+**PDF Copies of Notes** creates a PDF from each note.
+
+```bash
+./exportnotes.zsh --extract-original-attachments --note-folders
+```
+
 ### Note Folders
 
 Place each Markdown note in its own folder. Images copied from Apple Notes HTML

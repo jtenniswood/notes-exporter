@@ -12,7 +12,7 @@ struct ExportView: View {
     @AppStorage("pdf") private var pdf = false
     @AppStorage("word") private var word = false
     @AppStorage("epub") private var epub = false
-    @AppStorage("pdfAttachments") private var pdfAttachments = true
+    @AppStorage("pdfAttachments") private var customOriginalAttachments = true
     @AppStorage("originalAttachments") private var originalAttachments = true
     @AppStorage("selectedFolderIDs") private var folderIDs = ""
     @AppStorage("sampleEnabled") private var sampleEnabled = false
@@ -136,15 +136,22 @@ struct ExportView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Markdown", isOn: $markdown)
                     Toggle("Plain Text", isOn: $text)
-                    Toggle("PDF Documents", isOn: $pdf)
+                    Toggle("PDF Copies of Notes", isOn: $pdf)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Word Documents", isOn: $word)
                     Toggle("EPUB Books", isOn: $epub)
                 }
             }
-            Toggle("Copy Original PDF Attachments", isOn: $pdfAttachments)
-                .disabled(!markdown)
+            Toggle(isOn: $customOriginalAttachments) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Copy Original Attachments")
+                    Text("Includes original images and PDFs")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!markdown)
         }
         .toggleStyle(.checkbox)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -267,7 +274,7 @@ struct ExportView: View {
         model.start(ExportSettings(
             destination: URL(fileURLWithPath: destination, isDirectory: true), mode: mode,
             nestedFolders: nestedFolders, noteFolders: noteFolders, markdown: markdown,
-            text: text, pdf: pdf, word: word, epub: epub, pdfAttachments: markdown && pdfAttachments,
+            text: text, pdf: pdf, word: word, epub: epub, customOriginalAttachments: customOriginalAttachments,
             originalAttachments: originalAttachments, folderIDs: folderIDs,
             noteLimit: sampleEnabled ? Int(sampleCount) : nil
         ))

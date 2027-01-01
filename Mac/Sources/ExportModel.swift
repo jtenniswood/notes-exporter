@@ -226,7 +226,7 @@ final class ExportModel: ObservableObject {
         if log.contains("Cannot read Apple Notes data") {
             return mode == .markdownOnly
                 ? "macOS blocked access to original attachments. Turn off Include Original Attachments in Advanced Options to export notes and inline pictures."
-                : "macOS blocked access to original PDFs. Turn off Copy Original PDF Attachments to export the other selected formats."
+                : "macOS blocked access to original attachments. Turn off Copy Original Attachments to export the other selected formats."
         }
         if log.contains("md already exists") {
             return "Choose a destination that does not already contain an md folder."

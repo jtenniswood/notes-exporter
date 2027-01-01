@@ -48,7 +48,7 @@ struct ExportSmoke {
         print("Destination check rejected a file and a read-only folder, and left no probe behind.")
         let settings = ExportSettings(destination: destination, mode: .markdownOnly,
                                    nestedFolders: true, noteFolders: true, markdown: true, text: false,
-                                   pdf: false, word: false, epub: false, pdfAttachments: true,
+                                   pdf: false, word: false, epub: false, customOriginalAttachments: true,
                                    originalAttachments: false, folderIDs: "x-coredata://TEST/ICFolder/p4", noteLimit: 3)
         model.start(settings)
         let deadline = ContinuousClock.now + .seconds(10)

@@ -296,7 +296,7 @@ def _append_links(md_file: Path, written_files: List[str]):
 def extract_pdf_attachments() -> int:
     tracker = get_tracker()
     notes_dir = _notes_data_dir()
-    include_originals = os.getenv("NOTES_EXPORT_MARKDOWN_ONLY") == "true"
+    include_originals = os.getenv("NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS") == "true"
     label = "original" if include_originals else "PDF"
 
     try:
@@ -335,7 +335,7 @@ def extract_pdf_attachments() -> int:
             folder_name = tracker.subdir_for(json_file, note_info)
             md_file = tracker.get_output_path("md", folder_name, filename, ".md")
             if not md_file.exists():
-                print(f"Skipping PDF links for {filename}: Markdown file not found")
+                print(f"Skipping {label} attachment links for {filename}: Markdown file not found")
                 continue
 
             written_files = []
@@ -351,7 +351,7 @@ def extract_pdf_attachments() -> int:
                     note_info[key] = after
                     hashes_changed = True
             linked_count += 1
-            print(f"Linked {len(written_files)} PDF attachment(s): {md_file}")
+            print(f"Linked {len(written_files)} {label} attachment(s): {md_file}")
 
         if hashes_changed:
             tracker.save_notebook_data(json_file, notebook_data)

@@ -37,6 +37,7 @@ export NOTES_EXPORT_CONSOLIDATE="${NOTES_EXPORT_CONSOLIDATE:=false}"
 export NOTES_EXPORT_CONSOLIDATED_DIR="${NOTES_EXPORT_CONSOLIDATED_DIR:=}"
 export NOTES_EXPORT_EXPORT_TEXT="${NOTES_EXPORT_EXPORT_TEXT:=true}"
 export NOTES_EXPORT_NOTE_FOLDERS="${NOTES_EXPORT_NOTE_FOLDERS:=false}"
+export NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS="${NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS:=false}"
 export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS="${NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS:=false}"
 export NOTES_EXPORT_EXTRACT_IMAGES="${NOTES_EXPORT_EXTRACT_IMAGES:=true}"
 export NOTES_EXPORT_EXTRACT_DATA="${NOTES_EXPORT_EXTRACT_DATA:=true}"
@@ -106,6 +107,7 @@ Output
       --markdown-only            Export a Markdown and original attachments snapshot to md/
       --export-text              Export plain text files (default: true)
       --note-folders             Put each Markdown note and its attachments in one folder
+      --extract-original-attachments  Copy original files, including pictures and PDFs, beside Markdown
       --extract-pdf-attachments  Copy Apple Notes PDF attachments and link them from Markdown
   -m, --convert-markdown         Convert to Markdown
   -p, --convert-pdf              Convert to PDF (needs Google Chrome)
@@ -187,6 +189,7 @@ while [[ $# -gt 0 ]]; do
         --markdown-only)         bool_opt NOTES_EXPORT_MARKDOWN_ONLY "$2" ;;
         --export-text)            bool_opt NOTES_EXPORT_EXPORT_TEXT "$2" ;;
         --note-folders)           bool_opt NOTES_EXPORT_NOTE_FOLDERS "$2" ;;
+        --extract-original-attachments) bool_opt NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS "$2" ;;
         --extract-pdf-attachments) bool_opt NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS "$2" ;;
         --convert-markdown|-m)    bool_opt NOTES_EXPORT_CONVERT_TO_MARKDOWN "$2" ;;
         --convert-pdf|-p)         bool_opt NOTES_EXPORT_CONVERT_TO_PDF "$2" ;;
@@ -272,10 +275,15 @@ case "$NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS" in separate|nested) ;; *) echo "Error:
 
 if [[ "$NOTES_EXPORT_MARKDOWN_ONLY" == "true" ]]; then
     export NOTES_EXPORT_CONVERT_TO_MARKDOWN=true
-    export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS="$NOTES_EXPORT_ORIGINAL_ATTACHMENTS"
+    export NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS="$NOTES_EXPORT_ORIGINAL_ATTACHMENTS"
+    export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=false
     export NOTES_EXPORT_EXPORT_TEXT=false NOTES_EXPORT_CONVERT_TO_PDF=false NOTES_EXPORT_CONVERT_TO_WORD=false
     export NOTES_EXPORT_CONVERT_EPUB=false NOTES_EXPORT_EPUB_BOOKS=none NOTES_EXPORT_CONSOLIDATE=false
     export NOTES_EXPORT_IMAGES_BESIDE_DOCS=false NOTES_EXPORT_DEDUP_IMAGES=false NOTES_EXPORT_IMAGE_FORMAT=""
+fi
+
+if [[ "$NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS" == "true" && "$NOTES_EXPORT_SYNC_ONLY" != "true" ]]; then
+    export NOTES_EXPORT_CONVERT_TO_MARKDOWN=true
 fi
 
 # Conversions need the processed HTML with extracted images
@@ -472,7 +480,8 @@ if [[ "${NOTES_EXPORT_SYNC_ONLY}" == "true" ]]; then
     export NOTES_EXPORT_CONVERT_TO_MARKDOWN=false NOTES_EXPORT_CONVERT_TO_PDF=false
     export NOTES_EXPORT_CONVERT_TO_WORD=false NOTES_EXPORT_SET_FILE_DATES=false
     export NOTES_EXPORT_CONVERT_EPUB=false NOTES_EXPORT_EPUB_BOOKS=none
-    export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=false NOTES_EXPORT_CONSOLIDATE=false
+    export NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS=false NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=false
+    export NOTES_EXPORT_CONSOLIDATE=false
     export NOTES_EXPORT_SYNC=true
 fi
 
@@ -584,14 +593,12 @@ if [[ "$EXPORT_FAILED" != "true" ]]; then
         echo "Converting to Markdown..."
         run_step markdown "$PYTHON" "$SCRIPT_DIR/convert_to_markdown.py"
     fi
-    if [[ "$NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS" == "true" ]]; then
-        if [[ -n "$PUBLISH_ROOT" ]]; then
-            echo "Copying original attachments..."
-            run_step attachments "$PYTHON" "$SCRIPT_DIR/extract_pdf_attachments.py"
-        else
-            echo "Extracting PDF attachments..."
-            run_step pdf-attachments "$PYTHON" "$SCRIPT_DIR/extract_pdf_attachments.py"
-        fi
+    if [[ "$NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS" == "true" ]]; then
+        echo "Copying original attachments..."
+        run_step attachments "$PYTHON" "$SCRIPT_DIR/extract_pdf_attachments.py"
+    elif [[ "$NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS" == "true" ]]; then
+        echo "Copying original PDF attachments..."
+        run_step pdf-attachments "$PYTHON" "$SCRIPT_DIR/extract_pdf_attachments.py"
     fi
     if [[ "${NOTES_EXPORT_CONVERT_TO_PDF}" == "true" ]]; then
         echo "Converting to PDF..."

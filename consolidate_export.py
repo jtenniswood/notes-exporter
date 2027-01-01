@@ -12,6 +12,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from bs4 import BeautifulSoup
 
+from export_layout import original_attachment_prefixes
 from notes_export_utils import get_tracker
 
 
@@ -108,7 +109,7 @@ def _copy_markdown_attachments(md_file: Path, target_dir: Path, filename: str) -
         for source in sorted(source_dir.iterdir()):
             if source.suffix.lower() in NOTE_FILE_EXTENSIONS:
                 continue
-            if source.name.startswith((f"{filename}-attachment-", f"{filename}-pdf-")):
+            if source.name.startswith((f"{filename}-attachment-", *original_attachment_prefixes(filename))):
                 relative_path = subdir / source.name
                 if _copy_if_exists(source, target_dir / relative_path):
                     attachments.append(relative_path.as_posix())

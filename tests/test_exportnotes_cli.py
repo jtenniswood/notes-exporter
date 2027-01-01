@@ -322,7 +322,8 @@ def test_sync_arguments_are_passed_as_separate_words(env):
                                            "--filter-folders", "My Recipes,Work Notes"]
 
 
-def test_markdown_only_publishes_notes_and_original_attachments(env):
+@pytest.mark.parametrize("markdown_only", [True, False], ids=["snapshot", "custom"])
+def test_markdown_exports_include_inline_images_and_original_attachments(env, markdown_only):
     import sqlite3
     from tests.test_extract_pdf_attachments import _create_notes_db
 
@@ -342,23 +343,37 @@ def test_markdown_only_publishes_notes_and_original_attachments(env):
                      (Z_PK, Z_ENT, ZNOTE, ZMEDIA, ZTYPEUTI)
                      VALUES (31, 3, 1, 21, 'public.png')""")
 
-    write_library(env, [_note(1, "Scones")])
-    flags = ("--markdown-only", "--note-folders", "--all-formats", "--json-log")
+    inline = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII="
+    write_library(env, [_note(1, "Scones", html=f'<p>Body</p><img src="data:image/png;base64,{inline}">')])
+    mode = ("--markdown-only", "--all-formats") if markdown_only else ("--extract-original-attachments", "--consolidate")
+    flags = (*mode, "--note-folders", "--json-log")
     options = {"NOTES_EXPORT_NOTES_DATA_DIR": str(notes_dir)}
     result = run(env, *flags, extra_env=options)
     assert result.returncode == 0, result.stderr
-    assert events_of(result)[0]["formats"] == ["md"]
     destination = env["root"]
-    assert {path.name for path in destination.iterdir()} == {"md"}
+    if markdown_only:
+        assert events_of(result)[0]["formats"] == ["md"]
+        assert {path.name for path in destination.iterdir()} == {"md"}
     note_folder = destination / "md/iCloud-Food/Scones"
     md_file = note_folder / "Scones.md"
     pdf = note_folder / "Scones-pdf-001-Original-Contract.pdf"
     picture = note_folder / "Scones-original-002-Original.png"
-    assert set(note_folder.iterdir()) == {md_file, pdf, picture}
+    preview = note_folder / "Scones-attachment-001.png"
+    expected = {md_file, pdf, picture, preview}
+    if markdown_only:
+        assert set(note_folder.iterdir()) == expected
+    else:
+        assert expected <= set(note_folder.iterdir())
+        assets = {item["path"] for item in manifest(env)["notes"][0]["attachments"]}
+        assert {str(path.relative_to(destination)) for path in (pdf, picture)} <= assets
+        bundle = destination / "notes/iCloud-Food/Scones"
+        assert (bundle / picture.name).read_bytes() == picture.read_bytes()
     assert pdf.read_bytes() == b"%PDF-1.4 test"
     assert picture.read_bytes() == b"original picture"
     original_markdown = md_file.read_text()
     assert f"(./{pdf.name})" in original_markdown
     assert f"(./{picture.name})" in original_markdown
-    assert run(env, *flags, extra_env=options).returncode == 1
-    assert md_file.read_text() == original_markdown
+    assert f"(./{preview.name})" in original_markdown
+    if markdown_only:
+        assert run(env, *flags, extra_env=options).returncode == 1
+        assert md_file.read_text() == original_markdown
