@@ -52,6 +52,14 @@ def names_for(key, subdir_fmt, use_subdirs):
 
 
 def main(argv):
+    if argv[2] == "--save-attachments":
+        if os.environ.get("FAKE_NOTES_SAVED_PDF") != "true":
+            return 1
+        destination = Path(argv[3])
+        (destination / "1-1").write_bytes(b"%PDF-1.4 fixture")
+        print("1\t1-1\tSaved through Notes.pdf")
+        return 0
+
     # argv: script root limit limitPerFolder prob filenameFmt subdirFmt useSubdirs updateAll
     #       includeDeleted accounts folders modifiedAfter python scriptDir exclude
     args = argv[2:] + [""] * 16

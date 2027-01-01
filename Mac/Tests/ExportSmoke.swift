@@ -16,7 +16,7 @@ struct ExportSmoke {
         let script = root.appendingPathComponent("exportnotes.zsh")
         try #"""
         expected=(--root-dir :path --json-log --sync false --sync-only false --folder-hierarchy
-                  --note-folders --markdown-only --original-attachments false --filter-folder-ids x-coredata://TEST/ICFolder/p4
+                  --note-folders --allow-missing-originals --markdown-only --note-output md --original-attachments false --filter-folder-ids x-coredata://TEST/ICFolder/p4
                   --note-limit 3 --modified-after 2026-01-15)
         [[ "$1" == --venv-dir && -n "$2" ]] || exit 1
         shift 2
@@ -47,10 +47,10 @@ struct ExportSmoke {
             throw CocoaError(.fileWriteUnknown)
         }
         print("Destination check rejected a file and a read-only folder, and left no probe behind.")
-        var settings = ExportSettings(destination: destination, mode: .markdownOnly,
-                                   nestedFolders: true, noteFolders: true, markdown: true, text: false,
+        var settings = ExportSettings(destination: destination, mode: .notesAndPictures,
+                                   nestedFolders: true, noteFolders: true, noteOutput: .markdown,
                                    pdf: false, word: false, epub: false, customOriginalAttachments: true,
-                                   originalAttachments: false, folderIDs: "x-coredata://TEST/ICFolder/p4", noteLimit: 3)
+                                   folderIDs: "x-coredata://TEST/ICFolder/p4", noteLimit: 3)
         precondition(!settings.arguments.contains("--modified-after"))
         settings.modifiedAfter = Calendar(identifier: .gregorian).date(
             from: DateComponents(year: 2026, month: 1, day: 15)
@@ -58,6 +58,13 @@ struct ExportSmoke {
         var customSettings = settings
         customSettings.mode = .standard
         precondition(customSettings.arguments.suffix(2) == ["--modified-after", "2026-01-15"])
+        var allFormats = settings
+        allFormats.mode = .allFormats
+        allFormats.noteOutput = .html
+        allFormats.pdf = true
+        precondition(allFormats.arguments.contains("--allow-missing-originals"))
+        precondition(!allFormats.arguments.contains("--convert-pdf"))
+        precondition(allFormats.outputFolder.lastPathComponent == "html")
         model.start(settings)
         let deadline = ContinuousClock.now + .seconds(10)
         while model.running && ContinuousClock.now < deadline {

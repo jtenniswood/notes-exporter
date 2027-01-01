@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import subprocess
 import sqlite3
 import sys
 import tempfile
@@ -9,7 +10,9 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 from urllib.parse import quote
 
+import events
 from notes_export_utils import file_sha256, get_tracker
+from tracker_io import unescape
 
 
 NOTES_DATA_DIR = Path.home() / "Library" / "Group Containers" / "group.com.apple.notes"
@@ -34,16 +37,19 @@ def _notes_data_dir() -> Path:
 
 def _copy_database(notes_dir: Path) -> Path:
     source_db = notes_dir / NOTE_DB_NAME
-    if not source_db.exists():
-        raise FileNotFoundError(f"Apple Notes database not found: {source_db}")
-
     tmp_dir = Path(tempfile.mkdtemp(prefix="notes-exporter-db-"))
     tmp_db = tmp_dir / NOTE_DB_NAME
 
-    for suffix in ("", "-wal", "-shm"):
-        source = Path(f"{source_db}{suffix}")
-        if source.exists():
-            shutil.copy2(source, Path(f"{tmp_db}{suffix}"))
+    try:
+        shutil.copy2(source_db, tmp_db)
+        for suffix in ("-wal", "-shm"):
+            try:
+                shutil.copy2(Path(f"{source_db}{suffix}"), Path(f"{tmp_db}{suffix}"))
+            except FileNotFoundError:
+                continue
+    except OSError:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
 
     return tmp_db
 
@@ -293,6 +299,64 @@ def _append_links(md_file: Path, written_files: List[str]):
         md_file.write_text(updated, encoding="utf-8")
 
 
+def read_automation_attachments(tracker, temporary: Path, include_originals: bool):
+    """Ask Notes to save files for notes present in this export, without using its database."""
+    note_ids = {}
+    incomplete = False
+    for json_file in tracker.get_all_data_files():
+        for note_id, info in tracker.load_notebook_data(json_file).items():
+            filename = info.get("filename")
+            if not filename or "deletedDate" in info:
+                continue
+            folder = tracker.subdir_for(json_file, info)
+            if not tracker.get_output_path("md", folder, filename, ".md").is_file():
+                continue
+            full_id = info.get("fullNoteId")
+            if full_id:
+                note_ids[full_id] = note_id
+            else:
+                incomplete = True
+
+    attachments = []
+    full_ids = list(note_ids)
+    script = Path(__file__).with_name("export_notes.scpt")
+    for offset in range(0, len(full_ids), 75):
+        batch = full_ids[offset:offset + 75]
+        target = temporary / str(offset)
+        target.mkdir()
+        try:
+            result = subprocess.run(
+                ["osascript", str(script), "--save-attachments", str(target),
+                 "false" if include_originals else "true", *batch],
+                capture_output=True, text=True, timeout=240,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            incomplete = True
+            continue
+        if result.returncode:
+            incomplete = True
+            continue
+        for row in result.stdout.splitlines():
+            fields = row.split("\t")
+            if len(fields) != 3 or not fields[0].isdigit() or not re.fullmatch(r"[0-9]+-[0-9]+", fields[1]):
+                incomplete = True
+                continue
+            index, saved_name, escaped_name = fields
+            position = int(index) - 1
+            source = target / saved_name
+            if not 0 <= position < len(batch) or not source.is_file():
+                incomplete = True
+                continue
+            name = unescape(escaped_name)
+            with source.open("rb") as file:
+                is_pdf = file.read(5) == b"%PDF-"
+            if include_originals or is_pdf:
+                attachments.append(PdfAttachment(note_ids[batch[position]], source, name, is_pdf=is_pdf))
+            else:
+                incomplete = True
+    return attachments, incomplete
+
+
 def extract_pdf_attachments() -> int:
     tracker = get_tracker()
     notes_dir = _notes_data_dir()
@@ -302,6 +366,14 @@ def extract_pdf_attachments() -> int:
     try:
         attachments = _find_pdf_attachments(notes_dir, include_originals)
     except PermissionError as exc:
+        if os.getenv("NOTES_EXPORT_ALLOW_MISSING_ORIGINALS") == "true":
+            print("macOS blocked the Notes database. Asking Apple Notes to save original attachments instead.")
+            with tempfile.TemporaryDirectory(prefix="notes-automation-attachments-") as temporary:
+                attachments, incomplete = read_automation_attachments(tracker, Path(temporary), include_originals)
+                if incomplete:
+                    print("Warning: Apple Notes couldn’t save every original attachment. The notes will still be exported.")
+                    events.emit("warning", stage="attachments", reason="notes_storage_denied")
+                return write_attachments(tracker, attachments, label)
         print(f"Error: Cannot read Apple Notes data: {exc}")
         print("Grant Full Disk Access to Terminal/Codex, or set NOTES_EXPORT_NOTES_DATA_DIR to a readable copy of group.com.apple.notes.")
         return 1
@@ -312,6 +384,10 @@ def extract_pdf_attachments() -> int:
         print(f"Error reading Apple Notes database: {exc}")
         return 1
 
+    return write_attachments(tracker, attachments, label)
+
+
+def write_attachments(tracker, attachments: List[PdfAttachment], label: str) -> int:
     by_note: Dict[str, List[PdfAttachment]] = {}
     for attachment in attachments:
         by_note.setdefault(attachment.note_id, []).append(attachment)
