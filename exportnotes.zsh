@@ -24,6 +24,8 @@ EXIT_OK=0; EXIT_USAGE=1; EXIT_PARTIAL=2; EXIT_PERMISSION=3; EXIT_LOCKED=4; EXIT_
 # ---- Defaults (environment variables override, options override those) ----
 export NOTES_EXPORT_ROOT_DIR="${NOTES_EXPORT_ROOT_DIR:=$HOME/Downloads/AppleNotesExport}"
 export NOTES_EXPORT_SUPPRESS_CHROME_HEADER_PDF="${NOTES_EXPORT_SUPPRESS_CHROME_HEADER_PDF:=true}"
+export NOTES_EXPORT_ORIGINAL_ATTACHMENTS="${NOTES_EXPORT_ORIGINAL_ATTACHMENTS:=true}"
+export NOTES_EXPORT_MARKDOWN_ONLY="${NOTES_EXPORT_MARKDOWN_ONLY:=false}"
 export NOTES_EXPORT_CONVERT_TO_MARKDOWN="${NOTES_EXPORT_CONVERT_TO_MARKDOWN:=false}"
 export NOTES_EXPORT_CONVERT_TO_PDF="${NOTES_EXPORT_CONVERT_TO_PDF:=false}"
 export NOTES_EXPORT_CONVERT_TO_WORD="${NOTES_EXPORT_CONVERT_TO_WORD:=false}"
@@ -35,6 +37,7 @@ export NOTES_EXPORT_CONSOLIDATE="${NOTES_EXPORT_CONSOLIDATE:=false}"
 export NOTES_EXPORT_CONSOLIDATED_DIR="${NOTES_EXPORT_CONSOLIDATED_DIR:=}"
 export NOTES_EXPORT_EXPORT_TEXT="${NOTES_EXPORT_EXPORT_TEXT:=true}"
 export NOTES_EXPORT_NOTE_FOLDERS="${NOTES_EXPORT_NOTE_FOLDERS:=false}"
+export NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS="${NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS:=false}"
 export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS="${NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS:=false}"
 export NOTES_EXPORT_EXTRACT_IMAGES="${NOTES_EXPORT_EXTRACT_IMAGES:=true}"
 export NOTES_EXPORT_EXTRACT_DATA="${NOTES_EXPORT_EXTRACT_DATA:=true}"
@@ -48,6 +51,7 @@ export NOTES_EXPORT_UPDATE_ALL="${NOTES_EXPORT_UPDATE_ALL:=false}"
 export NOTES_EXPORT_INCLUDE_DELETED="${NOTES_EXPORT_INCLUDE_DELETED:=false}"
 export NOTES_EXPORT_SET_FILE_DATES="${NOTES_EXPORT_SET_FILE_DATES:=false}"
 export NOTES_EXPORT_FILTER_ACCOUNTS="${NOTES_EXPORT_FILTER_ACCOUNTS:=}"
+export NOTES_EXPORT_FILTER_FOLDER_IDS="${NOTES_EXPORT_FILTER_FOLDER_IDS:=}"
 export NOTES_EXPORT_FILTER_FOLDERS="${NOTES_EXPORT_FILTER_FOLDERS:=}"
 export NOTES_EXPORT_EXCLUDE_FOLDERS="${NOTES_EXPORT_EXCLUDE_FOLDERS:=}"
 export NOTES_EXPORT_CLEAN="${NOTES_EXPORT_CLEAN:=false}"
@@ -99,8 +103,11 @@ Output
   -r, --root-dir DIR             Root directory for exports (default: ~/Downloads/AppleNotesExport)
       --consolidate, --amalgamate  Build one notes/ tree containing all formats and metadata
       --consolidated-dir DIR     Output directory for --consolidate (default: ROOT/notes)
+      --original-attachments     Copy original files in Markdown-only mode (default: true)
+      --markdown-only            Export a Markdown and original attachments snapshot to md/
       --export-text              Export plain text files (default: true)
       --note-folders             Put each Markdown note and its attachments in one folder
+      --extract-original-attachments  Copy original files, including pictures and PDFs, beside Markdown
       --extract-pdf-attachments  Copy Apple Notes PDF attachments and link them from Markdown
   -m, --convert-markdown         Convert to Markdown
   -p, --convert-pdf              Convert to PDF (needs Google Chrome)
@@ -178,8 +185,11 @@ while [[ $# -gt 0 ]]; do
         --root-dir|-r)            value_opt NOTES_EXPORT_ROOT_DIR "$1" "$2" ;;
         --consolidate|--amalgamate) bool_opt NOTES_EXPORT_CONSOLIDATE "$2" ;;
         --consolidated-dir)       value_opt NOTES_EXPORT_CONSOLIDATED_DIR "$1" "$2" ;;
+        --original-attachments)  bool_opt NOTES_EXPORT_ORIGINAL_ATTACHMENTS "$2" ;;
+        --markdown-only)         bool_opt NOTES_EXPORT_MARKDOWN_ONLY "$2" ;;
         --export-text)            bool_opt NOTES_EXPORT_EXPORT_TEXT "$2" ;;
         --note-folders)           bool_opt NOTES_EXPORT_NOTE_FOLDERS "$2" ;;
+        --extract-original-attachments) bool_opt NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS "$2" ;;
         --extract-pdf-attachments) bool_opt NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS "$2" ;;
         --convert-markdown|-m)    bool_opt NOTES_EXPORT_CONVERT_TO_MARKDOWN "$2" ;;
         --convert-pdf|-p)         bool_opt NOTES_EXPORT_CONVERT_TO_PDF "$2" ;;
@@ -208,6 +218,7 @@ while [[ $# -gt 0 ]]; do
         --include-deleted|-I)     bool_opt NOTES_EXPORT_INCLUDE_DELETED "$2" ;;
         --set-file-dates|-D)      bool_opt NOTES_EXPORT_SET_FILE_DATES "$2" ;;
         --filter-accounts|-A)     value_opt NOTES_EXPORT_FILTER_ACCOUNTS "$1" "$2" ;;
+        --filter-folder-ids)      value_opt NOTES_EXPORT_FILTER_FOLDER_IDS "$1" "$2" ;;
         --filter-folders|-F)      value_opt NOTES_EXPORT_FILTER_FOLDERS "$1" "$2" ;;
         --exclude-folders)        value_opt NOTES_EXPORT_EXCLUDE_FOLDERS "$1" "$2" ;;
         --clean|-C)               bool_opt NOTES_EXPORT_CLEAN "$2" ;;
@@ -261,6 +272,19 @@ done
 case "$NOTES_EXPORT_EPUB_BOOKS" in none|folder) ;; *) echo "Error: --epub-books must be none or folder." >&2; exit $EXIT_USAGE ;; esac
 case "$NOTES_EXPORT_EPUB_BOOK_ORDER" in modified|created|title) ;; *) echo "Error: --epub-book-order must be modified, created or title." >&2; exit $EXIT_USAGE ;; esac
 case "$NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS" in separate|nested) ;; *) echo "Error: --epub-book-subfolders must be separate or nested." >&2; exit $EXIT_USAGE ;; esac
+
+if [[ "$NOTES_EXPORT_MARKDOWN_ONLY" == "true" ]]; then
+    export NOTES_EXPORT_CONVERT_TO_MARKDOWN=true
+    export NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS="$NOTES_EXPORT_ORIGINAL_ATTACHMENTS"
+    export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=false
+    export NOTES_EXPORT_EXPORT_TEXT=false NOTES_EXPORT_CONVERT_TO_PDF=false NOTES_EXPORT_CONVERT_TO_WORD=false
+    export NOTES_EXPORT_CONVERT_EPUB=false NOTES_EXPORT_EPUB_BOOKS=none NOTES_EXPORT_CONSOLIDATE=false
+    export NOTES_EXPORT_IMAGES_BESIDE_DOCS=false NOTES_EXPORT_DEDUP_IMAGES=false NOTES_EXPORT_IMAGE_FORMAT=""
+fi
+
+if [[ "$NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS" == "true" && "$NOTES_EXPORT_SYNC_ONLY" != "true" ]]; then
+    export NOTES_EXPORT_CONVERT_TO_MARKDOWN=true
+fi
 
 # Conversions need the processed HTML with extracted images
 if [[ "${NOTES_EXPORT_CONVERT_TO_MARKDOWN}" == "true" || "${NOTES_EXPORT_CONVERT_TO_PDF}" == "true" || "${NOTES_EXPORT_CONVERT_TO_WORD}" == "true" \
@@ -382,6 +406,20 @@ print -r -- $$ > "$LOCK_DIR/pid"
 trap 'rm -rf "$LOCK_DIR"' EXIT
 trap 'rm -rf "$LOCK_DIR"; exit 130' INT TERM
 
+PUBLISH_ROOT=""
+if [[ "$NOTES_EXPORT_MARKDOWN_ONLY" == "true" ]]; then
+    if [[ "$NOTES_EXPORT_EXTRACT_DATA" != "true" || "$NOTES_EXPORT_SYNC" == "true" || "$NOTES_EXPORT_SYNC_ONLY" == "true" || "$NOTES_EXPORT_UPDATE_QDRANT" == "true" ]]; then
+        fail_early $EXIT_USAGE "--markdown-only requires a fresh Notes export and cannot be combined with sync or indexing"
+    fi
+    PUBLISH_ROOT="$NOTES_EXPORT_ROOT_DIR"
+    if [[ -e "$PUBLISH_ROOT/md" || -L "$PUBLISH_ROOT/md" ]]; then
+        fail_early $EXIT_USAGE "$PUBLISH_ROOT/md already exists. Choose another --root-dir for this snapshot."
+    fi
+    mkdir -m 700 "$LOCK_DIR/staging" || fail_early $EXIT_USAGE "cannot create Markdown staging folder"
+    export NOTES_EXPORT_ROOT_DIR="$LOCK_DIR/staging"
+fi
+PUBLIC_ROOT="${PUBLISH_ROOT:-$NOTES_EXPORT_ROOT_DIR}"
+
 RUN_ID="$(uuidgen | tr 'A-Z' 'a-z')"
 RUN_STARTED_AT="$(date +%Y-%m-%dT%H:%M:%S%z | sed -E 's/([0-9]{2})([0-9]{2})$/\1:\2/')"
 RUN_STATUS="ok"
@@ -397,8 +435,9 @@ FORMATS=(raw)
 [[ "$NOTES_EXPORT_CONVERT_TO_WORD" == "true" ]] && FORMATS+=(docx)
 [[ "$NOTES_EXPORT_CONVERT_EPUB" == "true" ]] && FORMATS+=(epub)
 
+[[ -n "$PUBLISH_ROOT" ]] && FORMATS=(md)
 FORMATS_JSON="[$(printf '"%s",' "${FORMATS[@]}" | sed 's/,$//')]"
-emit_event start version="$NOTES_EXPORTER_VERSION" run_id="$RUN_ID" root_dir="$NOTES_EXPORT_ROOT_DIR" \
+emit_event start version="$NOTES_EXPORTER_VERSION" run_id="$RUN_ID" root_dir="$PUBLIC_ROOT" \
     mode="$RUN_MODE" formats:="$FORMATS_JSON" manifest_version:=1
 
 # run_step NAME COMMAND...: run a pipeline step, count a failure, emit stage events
@@ -441,7 +480,8 @@ if [[ "${NOTES_EXPORT_SYNC_ONLY}" == "true" ]]; then
     export NOTES_EXPORT_CONVERT_TO_MARKDOWN=false NOTES_EXPORT_CONVERT_TO_PDF=false
     export NOTES_EXPORT_CONVERT_TO_WORD=false NOTES_EXPORT_SET_FILE_DATES=false
     export NOTES_EXPORT_CONVERT_EPUB=false NOTES_EXPORT_EPUB_BOOKS=none
-    export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=false NOTES_EXPORT_CONSOLIDATE=false
+    export NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS=false NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=false
+    export NOTES_EXPORT_CONSOLIDATE=false
     export NOTES_EXPORT_SYNC=true
 fi
 
@@ -503,7 +543,7 @@ if [[ "${NOTES_EXPORT_EXTRACT_DATA}" == "true" ]]; then
         "$NOTES_EXPORT_FILENAME_FORMAT" "$NOTES_EXPORT_SUBDIR_FORMAT" "$NOTES_EXPORT_USE_SUBDIRS" \
         "$NOTES_EXPORT_UPDATE_ALL" "$NOTES_EXPORT_INCLUDE_DELETED" "$NOTES_EXPORT_FILTER_ACCOUNTS" \
         "$NOTES_EXPORT_FILTER_FOLDERS" "$NOTES_EXPORT_MODIFIED_AFTER" "$PYTHON" "$SCRIPT_DIR" \
-        "$NOTES_EXPORT_EXCLUDE_FOLDERS" "$NOTES_EXPORT_EXPORT_TEXT" 2>&1 1>&4 } 4>&2 | "$PYTHON" "$SCRIPT_DIR/events.py" relay
+        "$NOTES_EXPORT_EXCLUDE_FOLDERS" "$NOTES_EXPORT_EXPORT_TEXT" "$NOTES_EXPORT_FILTER_FOLDER_IDS" 2>&1 1>&4 } 4>&2 | "$PYTHON" "$SCRIPT_DIR/events.py" relay
     pipe_status=("${pipestatus[@]}")
     OSA_RC=${pipe_status[1]}
     RELAY_RC=${pipe_status[2]}
@@ -553,8 +593,11 @@ if [[ "$EXPORT_FAILED" != "true" ]]; then
         echo "Converting to Markdown..."
         run_step markdown "$PYTHON" "$SCRIPT_DIR/convert_to_markdown.py"
     fi
-    if [[ "$NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS" == "true" ]]; then
-        echo "Extracting PDF attachments..."
+    if [[ "$NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS" == "true" ]]; then
+        echo "Copying original attachments..."
+        run_step attachments "$PYTHON" "$SCRIPT_DIR/extract_pdf_attachments.py"
+    elif [[ "$NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS" == "true" ]]; then
+        echo "Copying original PDF attachments..."
         run_step pdf-attachments "$PYTHON" "$SCRIPT_DIR/extract_pdf_attachments.py"
     fi
     if [[ "${NOTES_EXPORT_CONVERT_TO_PDF}" == "true" ]]; then
@@ -630,10 +673,22 @@ else
     RUN_STATUS="ok"; RUN_EXIT=$EXIT_OK
 fi
 
-MANIFEST_PATH="$NOTES_EXPORT_ROOT_DIR/manifest.json"
-RUN_INFO="$NOTES_EXPORT_ROOT_DIR/data/.run_info.json"
-mkdir -p "$NOTES_EXPORT_ROOT_DIR/data"
-"$PYTHON" - "$RUN_INFO" <<PYEOF
+MANIFEST_PATH=""
+if [[ -n "$PUBLISH_ROOT" && "$RUN_EXIT" -eq 0 ]]; then
+    if mkdir -p "$NOTES_EXPORT_ROOT_DIR/md" && "$PYTHON" -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' \
+            "$NOTES_EXPORT_ROOT_DIR/md" "$PUBLISH_ROOT/md"; then
+        echo "Markdown export: $PUBLISH_ROOT/md"
+    else
+        echo "Error: could not publish Markdown to $PUBLISH_ROOT/md" >&2
+        RUN_STATUS="failed"; RUN_EXIT=$EXIT_FAILED
+    fi
+fi
+
+if [[ -z "$PUBLISH_ROOT" ]]; then
+    MANIFEST_PATH="$NOTES_EXPORT_ROOT_DIR/manifest.json"
+    RUN_INFO="$NOTES_EXPORT_ROOT_DIR/data/.run_info.json"
+    mkdir -p "$NOTES_EXPORT_ROOT_DIR/data"
+    "$PYTHON" - "$RUN_INFO" <<PYEOF
 import json, os, sys
 env = os.environ
 info = {
@@ -653,10 +708,11 @@ info = {
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(info, f)
 PYEOF
-if [[ "$NOTES_EXPORT_EXTRACT_DATA" == "true" || -f "$MANIFEST_PATH" || -d "$NOTES_EXPORT_ROOT_DIR/data" ]]; then
-    if ! "$PYTHON" "$SCRIPT_DIR/build_manifest.py" --root "$NOTES_EXPORT_ROOT_DIR" --run-info "$RUN_INFO"; then
-        echo "Error: could not write the manifest" >&2
-        [[ $RUN_EXIT -eq 0 ]] && { RUN_STATUS="partial"; RUN_EXIT=$EXIT_PARTIAL; }
+    if [[ "$NOTES_EXPORT_EXTRACT_DATA" == "true" || -f "$MANIFEST_PATH" || -d "$NOTES_EXPORT_ROOT_DIR/data" ]]; then
+        if ! "$PYTHON" "$SCRIPT_DIR/build_manifest.py" --root "$NOTES_EXPORT_ROOT_DIR" --run-info "$RUN_INFO"; then
+            echo "Error: could not write the manifest" >&2
+            [[ $RUN_EXIT -eq 0 ]] && { RUN_STATUS="partial"; RUN_EXIT=$EXIT_PARTIAL; }
+        fi
     fi
 fi
 

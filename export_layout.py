@@ -54,13 +54,17 @@ def output_paths(root: Path, tracker_stem: str, rec: dict) -> Dict[str, Path]:
             for fmt, (_, ext) in FORMATS.items()}
 
 
+def original_attachment_prefixes(filename: str) -> Tuple[str, str]:
+    return f"{filename}-pdf-", f"{filename}-original-"
+
+
 def attachment_files(root: Path, tracker_stem: str, rec: dict) -> List[Path]:
     """Extracted attachment files named after the note (all formats)."""
     filename = rec.get("filename", "")
     if not filename:
         return []
     found = []
-    prefixes = (f"{filename}-attachment-", f"{filename}-pdf-")
+    prefixes = (f"{filename}-attachment-", *original_attachment_prefixes(filename))
     for fmt in ATTACHMENT_FORMATS:
         folder = note_dir(root, fmt, tracker_stem, rec)
         for directory in (folder / "attachments", folder):

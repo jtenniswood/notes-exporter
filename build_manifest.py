@@ -31,7 +31,7 @@ from typing import Dict, List, Optional
 from urllib.parse import unquote, urlparse
 
 import events
-from export_layout import FORMATS, attachment_files, iter_trackers, output_paths, rel
+from export_layout import original_attachment_prefixes, FORMATS, attachment_files, iter_trackers, output_paths, rel
 from tracker_io import read_json, read_live, write_json_atomic
 
 FORMAT_NAME = "notes-exporter.manifest"
@@ -196,8 +196,9 @@ def build(root: Path, run_info: dict, live_path: Optional[Path] = None) -> dict:
         html = paths.get("html")
         linked = linked_local_files(html, root) if html and html.is_file() else []
         files = attachment_files(root, tracker, rec)
-        pdf_attachments = [p for p in files if p.name.startswith(f"{rec.get('filename')}-pdf-")]
-        for att in dict.fromkeys(linked + pdf_attachments if linked else files):
+        original_prefixes = original_attachment_prefixes(rec.get("filename", ""))
+        originals = [p for p in files if p.name.startswith(original_prefixes)]
+        for att in dict.fromkeys(linked + originals if linked else files):
             info = cache.file_info(root, att)
             attachments.append({
                 "id": f"{note_id}:{att.name}",

@@ -25,6 +25,7 @@ class PdfAttachment:
     original_name: str
     creation_time: Optional[float] = None
     modification_time: Optional[float] = None
+    is_pdf: bool = True
 
 
 def _notes_data_dir() -> Path:
@@ -94,7 +95,8 @@ def _core_time_to_epoch(value) -> Optional[float]:
         return None
 
 
-def _find_media_pdfs(conn: sqlite3.Connection, keys: Dict[str, int], notes_dir: Path, account_paths: List[Path]) -> List[PdfAttachment]:
+def _find_media_pdfs(conn: sqlite3.Connection, keys: Dict[str, int], notes_dir: Path, account_paths: List[Path],
+                     include_originals: bool = False) -> List[PdfAttachment]:
     media_key = keys.get("ICMedia")
     if not media_key:
         return []
@@ -112,32 +114,37 @@ def _find_media_pdfs(conn: sqlite3.Connection, keys: Dict[str, int], notes_dir: 
             b.ZCREATIONDATE AS created,
             b.ZMODIFICATIONDATE AS modified,
             a.ZTYPEUTI AS media_uti,
-            b.ZTYPEUTI AS attachment_uti
+            b.ZTYPEUTI AS attachment_uti,
+            (lower(coalesce(a.ZFILENAME, '')) LIKE '%.pdf'
+             OR lower(coalesce(a.ZTYPEUTI, '')) IN ('public.pdf', 'com.adobe.pdf', 'application/pdf')
+             OR lower(coalesce(b.ZTYPEUTI, '')) IN ('public.pdf', 'com.adobe.pdf', 'application/pdf')) AS is_pdf
         FROM ZICCLOUDSYNCINGOBJECT AS a
         JOIN ZICCLOUDSYNCINGOBJECT AS b ON b.ZMEDIA = a.Z_PK
         WHERE
             a.Z_ENT = ?
             AND b.ZNOTE IS NOT NULL
-            AND (
-                lower(coalesce(a.ZFILENAME, '')) LIKE '%.pdf'
-                OR lower(coalesce(a.ZTYPEUTI, '')) IN ('public.pdf', 'com.adobe.pdf', 'application/pdf')
-                OR lower(coalesce(b.ZTYPEUTI, '')) IN ('public.pdf', 'com.adobe.pdf', 'application/pdf')
-            )
+            AND (? OR is_pdf)
+        ORDER BY b.Z_PK
         """,
-        (media_key,),
+        (media_key, include_originals),
     ).fetchall()
 
     attachments: List[PdfAttachment] = []
     for row in rows:
-        filename = row["filename"] or "Attachment.pdf"
-        parts = ["Media", row["media_identifier"]]
+        filename = row["filename"] or ("Attachment.pdf" if row["is_pdf"] else "")
+        identifier = row["media_identifier"]
+        if not identifier or not filename:
+            continue
+        parts = ["Media", identifier]
         if row["generation"]:
             parts.append(row["generation"])
         parts.append(filename)
+        if any(part in ("", ".", "..") or Path(part).name != part for part in parts):
+            continue
 
         source = _resolve_source(notes_dir, account_paths, Path(*parts))
         if not source:
-            print(f"Warning: PDF source not found for note {row['note_pk']}: {Path(*parts)}")
+            print(f"Warning: Attachment source not found for note {row['note_pk']}: {Path(*parts)}")
             continue
 
         attachments.append(
@@ -145,6 +152,7 @@ def _find_media_pdfs(conn: sqlite3.Connection, keys: Dict[str, int], notes_dir: 
                 note_id=str(row["note_pk"]),
                 source_path=source,
                 original_name=filename,
+                is_pdf=bool(row["is_pdf"]),
                 creation_time=_core_time_to_epoch(row["created"]),
                 modification_time=_core_time_to_epoch(row["modified"]),
             )
@@ -202,7 +210,7 @@ def _find_scan_pdfs(conn: sqlite3.Connection, keys: Dict[str, int], notes_dir: P
     return attachments
 
 
-def _find_pdf_attachments(notes_dir: Path) -> List[PdfAttachment]:
+def _find_pdf_attachments(notes_dir: Path, include_originals: bool = False) -> List[PdfAttachment]:
     tmp_db = _copy_database(notes_dir)
     try:
         conn = sqlite3.connect(f"file:{tmp_db}?mode=ro", uri=True)
@@ -210,7 +218,7 @@ def _find_pdf_attachments(notes_dir: Path) -> List[PdfAttachment]:
         try:
             keys = _get_keys(conn)
             account_paths = _get_account_paths(conn, keys, notes_dir)
-            return _find_media_pdfs(conn, keys, notes_dir, account_paths) + _find_scan_pdfs(
+            return _find_media_pdfs(conn, keys, notes_dir, account_paths, include_originals) + _find_scan_pdfs(
                 conn, keys, notes_dir, account_paths
             )
         finally:
@@ -219,12 +227,14 @@ def _find_pdf_attachments(notes_dir: Path) -> List[PdfAttachment]:
         shutil.rmtree(tmp_db.parent, ignore_errors=True)
 
 
-def _safe_filename(name: str) -> str:
+def _safe_filename(name: str, is_pdf: bool = True) -> str:
     stem = Path(name).stem or "Attachment"
-    suffix = Path(name).suffix.lower() or ".pdf"
+    suffix = Path(name).suffix
+    if not re.fullmatch(r"\.[A-Za-z0-9]{1,16}", suffix):
+        suffix = ""
     stem = re.sub(r"[/\\:|<>\"'?*_,.\t ]+", "-", stem)
     stem = re.sub(r"-+", "-", stem).strip("-") or "Attachment"
-    if suffix != ".pdf":
+    if is_pdf:
         suffix = ".pdf"
     return f"{stem}{suffix}"
 
@@ -239,8 +249,9 @@ def _write_attachment(attachment: PdfAttachment, md_file: Path, note_filename: s
     attachments_dir = _attachment_dir(md_file)
     attachments_dir.mkdir(parents=True, exist_ok=True)
 
-    safe_original = _safe_filename(attachment.original_name)
-    target_name = f"{note_filename}-pdf-{index:03d}-{safe_original}"
+    safe_original = _safe_filename(attachment.original_name, attachment.is_pdf)
+    kind = "pdf" if attachment.is_pdf else "original"
+    target_name = f"{note_filename}-{kind}-{index:03d}-{safe_original}"
     target = attachments_dir / target_name
 
     shutil.copy2(attachment.source_path, target)
@@ -285,9 +296,11 @@ def _append_links(md_file: Path, written_files: List[str]):
 def extract_pdf_attachments() -> int:
     tracker = get_tracker()
     notes_dir = _notes_data_dir()
+    include_originals = os.getenv("NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS") == "true"
+    label = "original" if include_originals else "PDF"
 
     try:
-        attachments = _find_pdf_attachments(notes_dir)
+        attachments = _find_pdf_attachments(notes_dir, include_originals)
     except PermissionError as exc:
         print(f"Error: Cannot read Apple Notes data: {exc}")
         print("Grant Full Disk Access to Terminal/Codex, or set NOTES_EXPORT_NOTES_DATA_DIR to a readable copy of group.com.apple.notes.")
@@ -304,7 +317,7 @@ def extract_pdf_attachments() -> int:
         by_note.setdefault(attachment.note_id, []).append(attachment)
 
     if not by_note:
-        print("No PDF attachments found.")
+        print(f"No {label} attachments found.")
         return 0
 
     exported_count = 0
@@ -322,7 +335,7 @@ def extract_pdf_attachments() -> int:
             folder_name = tracker.subdir_for(json_file, note_info)
             md_file = tracker.get_output_path("md", folder_name, filename, ".md")
             if not md_file.exists():
-                print(f"Skipping PDF links for {filename}: Markdown file not found")
+                print(f"Skipping {label} attachment links for {filename}: Markdown file not found")
                 continue
 
             written_files = []
@@ -338,12 +351,12 @@ def extract_pdf_attachments() -> int:
                     note_info[key] = after
                     hashes_changed = True
             linked_count += 1
-            print(f"Linked {len(written_files)} PDF attachment(s): {md_file}")
+            print(f"Linked {len(written_files)} {label} attachment(s): {md_file}")
 
         if hashes_changed:
             tracker.save_notebook_data(json_file, notebook_data)
 
-    print(f"Exported {exported_count} PDF attachment(s) into {linked_count} Markdown note(s).")
+    print(f"Exported {exported_count} {label} attachment(s) into {linked_count} Markdown note(s).")
     return 0
 
 

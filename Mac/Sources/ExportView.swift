@@ -1,0 +1,298 @@
+import AppKit
+import SwiftUI
+
+struct ExportView: View {
+    @ObservedObject var model: ExportModel
+    @AppStorage("destination") private var destination = ""
+    @AppStorage("mode") private var mode: ExportMode = .markdownOnly
+    @AppStorage("nestedFolders") private var nestedFolders = true
+    @AppStorage("noteFolders") private var noteFolders = true
+    @AppStorage("markdown") private var markdown = true
+    @AppStorage("text") private var text = false
+    @AppStorage("pdf") private var pdf = false
+    @AppStorage("word") private var word = false
+    @AppStorage("epub") private var epub = false
+    @AppStorage("pdfAttachments") private var customOriginalAttachments = true
+    @AppStorage("originalAttachments") private var originalAttachments = true
+    @AppStorage("selectedFolderIDs") private var folderIDs = ""
+    @AppStorage("sampleEnabled") private var sampleEnabled = false
+    @AppStorage("sampleCount") private var sampleCount = "10"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Export from Apple Notes")
+                        .font(.system(size: 23, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+
+                    VStack(spacing: 0) {
+                        settingRow("Save to", icon: "folder", detail: destinationDetail) {
+                            Button(destination.isEmpty ? "Choose…" : "Change…", action: chooseFolder)
+                                .accessibilityLabel("Choose destination folder")
+                        }
+                        rowDivider
+                        settingRow("Notes", icon: "note.text", detail: folderDetail) {
+                            Button("Choose…") { model.chooseFolders(folderIDs) }
+                                .accessibilityLabel("Choose Notes folders")
+                        }
+                        rowDivider
+                        settingRow("Modified after", icon: "calendar",
+                                   detail: model.filterByDate ? "Uses the note’s last edit date" : "Any date") {
+                            HStack(spacing: 10) {
+                                if model.filterByDate {
+                                    DatePicker("Modification cutoff", selection: $model.modifiedAfter,
+                                               displayedComponents: .date)
+                                        .labelsHidden()
+                                }
+                                Toggle("Filter by modification date", isOn: $model.filterByDate)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                            }
+                        }
+                        rowDivider
+                        settingRow("Format", icon: "doc.text", detail: formatDetail) {
+                            Picker("Export format", selection: $mode) {
+                                ForEach(ExportMode.allCases) { Text($0.title).tag($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                        if mode == .standard {
+                            rowDivider
+                            customFormats
+                        }
+                    }
+                    .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(.primary.opacity(0.07))
+                            .allowsHitTesting(false)
+                    }
+
+                    advancedOptions
+                }
+                .frame(maxWidth: 550, alignment: .leading)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
+            }
+            .disabled(model.running)
+
+            Divider()
+            footer
+                .frame(maxWidth: 550)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
+                .layoutPriority(1)
+        }
+        .font(.system(size: 14))
+        .tint(Color(nsColor: .systemBlue))
+        .controlSize(.regular)
+        .sheet(isPresented: $model.showsFolderPicker) {
+            NotesFolderPicker(model: model) { folderIDs = $0.sorted().joined(separator: ",") }
+        }
+    }
+
+    private var destinationDetail: String {
+        if model.destinationError != nil { return "Destination needs attention" }
+        return destination.isEmpty ? "Choose a destination folder" : (destination as NSString).abbreviatingWithTildeInPath
+    }
+
+    private var folderDetail: String {
+        let selected = folderIDs.split(separator: ",")
+        if selected.isEmpty { return "All folders" }
+        if selected.count == 1, let id = selected.first, let folder = model.notesFolders.first(where: { $0.id == id }) {
+            return "\(folder.account) / \(folder.path)"
+        }
+        return selected.count == 1 ? "1 folder selected" : "\(selected.count) folders selected"
+    }
+
+    private var formatDetail: String {
+        if mode == .standard { return "Choose the file types to create" }
+        return originalAttachments ? "Includes pictures and original attachments" : "Includes inline pictures"
+    }
+
+    private func settingRow<Action: View>(_ title: String, icon: String, detail: String,
+                                         @ViewBuilder action: () -> Action) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).fontWeight(.medium)
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(detail)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 12)
+            action()
+                .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    private var rowDivider: some View {
+        Divider().padding(.leading, 46)
+    }
+
+    private var customFormats: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Markdown", isOn: $markdown)
+                    Toggle("Plain Text", isOn: $text)
+                    Toggle("PDF Copies of Notes", isOn: $pdf)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Word Documents", isOn: $word)
+                    Toggle("EPUB Books", isOn: $epub)
+                }
+            }
+            Toggle(isOn: $customOriginalAttachments) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Copy Original Attachments")
+                    Text("Includes original images and PDFs")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!markdown)
+        }
+        .toggleStyle(.checkbox)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .padding(.leading, 32)
+    }
+
+    private var advancedOptions: some View {
+        DisclosureGroup {
+            VStack(spacing: 0) {
+                advancedRow("Mirror folder structure", isOn: $nestedFolders)
+                Divider().padding(.horizontal, 12)
+                advancedRow("One folder per note", isOn: $noteFolders)
+                    .disabled(mode == .standard && !markdown)
+                if mode == .markdownOnly {
+                    Divider().padding(.horizontal, 12)
+                    advancedRow("Include Original Attachments", isOn: $originalAttachments)
+                        .help("Copies PDFs and other files from Apple Notes’ protected storage.")
+                }
+                Divider().padding(.horizontal, 12)
+                advancedRow("Limit to a sample", isOn: $sampleEnabled)
+                if sampleEnabled {
+                    HStack {
+                        Text("Number of notes")
+                        Spacer()
+                        TextField("Number of notes", text: $sampleCount)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 68)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
+            .padding(.top, 9)
+        } label: {
+            Text("Advanced Options")
+                .font(.system(size: 13, weight: .medium))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func advancedRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title)
+                .accessibilityHidden(true)
+            Spacer()
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .accessibilityLabel(title)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private var footer: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                if model.running || (model.error != nil && model.destinationError == nil) || model.output != nil || model.status == "Export cancelled" {
+                    Text(model.status).fontWeight(.medium)
+                }
+                if let error = model.destinationError ?? model.error {
+                    Text(error).font(.system(size: 12)).foregroundStyle(.red)
+                        .lineLimit(3)
+                        .help(error)
+                } else if model.running, !model.cancelling {
+                    if let progress = model.progress {
+                        ProgressView(value: progress)
+                    } else {
+                        ProgressView().progressViewStyle(.linear)
+                    }
+                } else if !validLimit {
+                    Text("Enter a positive number of notes for the sample.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                }
+            }
+            Spacer(minLength: 10)
+            if model.running {
+                Button("Cancel Export", action: model.cancel)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(model.cancelling)
+            } else {
+                if let output = model.output {
+                    Button("Show in Finder") { NSWorkspace.shared.open(output) }
+                }
+                Button("Export Notes", action: start)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(destination.isEmpty || model.destinationError != nil || !validLimit)
+            }
+        }
+        .frame(minHeight: 25)
+    }
+
+    private var validLimit: Bool { !sampleEnabled || (Int(sampleCount) ?? 0) > 0 }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Destination Folder"
+        panel.prompt = "Choose"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        if !destination.isEmpty { panel.directoryURL = URL(fileURLWithPath: destination, isDirectory: true) }
+        panel.begin { response in
+            if response == .OK, let folder = panel.url {
+                destination = folder.path
+                model.checkDestination(folder)
+            }
+        }
+    }
+
+    private func start() {
+        model.start(ExportSettings(
+            destination: URL(fileURLWithPath: destination, isDirectory: true), mode: mode,
+            nestedFolders: nestedFolders, noteFolders: noteFolders, markdown: markdown,
+            text: text, pdf: pdf, word: word, epub: epub, customOriginalAttachments: customOriginalAttachments,
+            originalAttachments: originalAttachments, folderIDs: folderIDs,
+            noteLimit: sampleEnabled ? Int(sampleCount) : nil,
+            modifiedAfter: model.filterByDate ? model.modifiedAfter : nil
+        ))
+    }
+}
