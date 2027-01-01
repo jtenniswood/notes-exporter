@@ -107,7 +107,7 @@ Output
       --consolidated-dir DIR     Output directory for --consolidate (default: ROOT/notes)
       --original-attachments     Copy original files in Markdown-only mode (default: true)
       --markdown-only            Export a clean snapshot with original attachments
-      --note-output FORMAT       Snapshot note format: md (default), html, or text
+      --note-output FORMAT       Snapshot note format: md (default), html, text, or pdf
       --allow-missing-originals  Keep the export if macOS blocks original attachments
       --export-text              Export plain text files (default: true)
       --note-folders             Put each Markdown note and its attachments in one folder
@@ -282,8 +282,8 @@ case "$NOTES_EXPORT_EPUB_BOOK_ORDER" in modified|created|title) ;; *) echo "Erro
 case "$NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS" in separate|nested) ;; *) echo "Error: --epub-book-subfolders must be separate or nested." >&2; exit $EXIT_USAGE ;; esac
 
 case "$NOTES_EXPORT_NOTE_OUTPUT" in
-    md|html|text) ;;
-    *) echo "Error: --note-output must be md, html, or text." >&2; exit $EXIT_USAGE ;;
+    md|html|text|pdf) ;;
+    *) echo "Error: --note-output must be md, html, text, or pdf." >&2; exit $EXIT_USAGE ;;
 esac
 if [[ "$NOTES_EXPORT_MARKDOWN_ONLY" == "true" ]]; then
     export NOTES_EXPORT_CONVERT_TO_MARKDOWN=true
@@ -291,6 +291,10 @@ if [[ "$NOTES_EXPORT_MARKDOWN_ONLY" == "true" ]]; then
     export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=false
     export NOTES_EXPORT_EXPORT_TEXT=false NOTES_EXPORT_CONVERT_TO_PDF=false NOTES_EXPORT_CONVERT_TO_WORD=false
     [[ "$NOTES_EXPORT_NOTE_OUTPUT" == "text" ]] && export NOTES_EXPORT_EXPORT_TEXT=true
+    if [[ "$NOTES_EXPORT_NOTE_OUTPUT" == "pdf" ]]; then
+        export NOTES_EXPORT_CONVERT_TO_MARKDOWN=false NOTES_EXPORT_EXTRACT_ORIGINAL_ATTACHMENTS=false
+        export NOTES_EXPORT_CONVERT_TO_PDF=true
+    fi
     export NOTES_EXPORT_CONVERT_EPUB=false NOTES_EXPORT_EPUB_BOOKS=none NOTES_EXPORT_CONSOLIDATE=false
     export NOTES_EXPORT_IMAGES_BESIDE_DOCS=false NOTES_EXPORT_DEDUP_IMAGES=false NOTES_EXPORT_IMAGE_FORMAT=""
 fi
@@ -487,10 +491,12 @@ if [[ "$NOTES_EXPORT_MARKDOWN_ONLY" == "true" ]]; then
     fi
     PUBLISH_ROOT="$NOTES_EXPORT_ROOT_DIR"
     PUBLISH_DESTINATION="$PUBLISH_ROOT/$NOTES_EXPORT_NOTE_OUTPUT"
+    PUBLISH_TREE=md
+    [[ "$NOTES_EXPORT_NOTE_OUTPUT" == "pdf" ]] && PUBLISH_TREE=pdf
     if [[ -e "$PUBLISH_DESTINATION" || -L "$PUBLISH_DESTINATION" ]]; then
         fail_early $EXIT_USAGE "The snapshot folder already exists: $PUBLISH_DESTINATION. Choose another --root-dir."
     fi
-    mkdir -m 700 "$LOCK_DIR/staging" || fail_early $EXIT_USAGE "cannot create Markdown staging folder"
+    mkdir -m 700 "$LOCK_DIR/staging" || fail_early $EXIT_USAGE "cannot create snapshot staging folder"
     export NOTES_EXPORT_ROOT_DIR="$LOCK_DIR/staging"
 fi
 PUBLIC_ROOT="${PUBLISH_ROOT:-$NOTES_EXPORT_ROOT_DIR}"
@@ -699,7 +705,8 @@ if [[ "$NOTES_EXPORT_CONSOLIDATE" == "true" && "$EXPORT_FAILED" != "true" ]]; th
     run_step consolidate "$PYTHON" "$SCRIPT_DIR/consolidate_export.py"
 fi
 
-if [[ -n "$PUBLISH_ROOT" && "$NOTES_EXPORT_NOTE_OUTPUT" != "md" && "$STEP_FAILURES" -eq 0 && "$EXPORT_FAILED" != "true" ]]; then
+if [[ -n "$PUBLISH_ROOT" && ( "$NOTES_EXPORT_NOTE_OUTPUT" == "html" || "$NOTES_EXPORT_NOTE_OUTPUT" == "text" ) \
+      && "$STEP_FAILURES" -eq 0 && "$EXPORT_FAILED" != "true" ]]; then
     run_step note-output "$PYTHON" "$SCRIPT_DIR/export_note_output.py" "$NOTES_EXPORT_NOTE_OUTPUT"
 fi
 
@@ -716,8 +723,8 @@ fi
 
 MANIFEST_PATH=""
 if [[ -n "$PUBLISH_ROOT" && "$RUN_EXIT" -eq 0 ]]; then
-    if mkdir -p "$NOTES_EXPORT_ROOT_DIR/md" && "$PYTHON" -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' \
-            "$NOTES_EXPORT_ROOT_DIR/md" "$PUBLISH_DESTINATION"; then
+    if mkdir -p "$NOTES_EXPORT_ROOT_DIR/$PUBLISH_TREE" && "$PYTHON" -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' \
+            "$NOTES_EXPORT_ROOT_DIR/$PUBLISH_TREE" "$PUBLISH_DESTINATION"; then
         echo "Notes exported to: $PUBLISH_DESTINATION"
     else
         echo "Error: could not publish notes to $PUBLISH_DESTINATION" >&2

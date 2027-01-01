@@ -68,16 +68,18 @@ open "build/Notes Exporter.app"
 Choose a destination and export format in the main panel. Use **Choose Folders**
 to select the Apple Notes folders to export. Turn on **Modified after** and pick a
 date to export only notes edited after midnight at the start of that date.
-Expand **Advanced Options** for folder layout, original attachments, and sample
-exports. The app installs its Python dependencies into its own virtual
-environment on the first export.
+Choose **Markdown** to save notes as `.md` files with links to separate image
+files, or **PDF** to embed the images in each document. PDF export uses Google
+Chrome. When exporting Markdown, turn on **Attachments** to
+also save original files such as attached PDFs. Expand **Advanced Options**
+for folder layout and sample exports. The app installs its Python dependencies
+into its own virtual environment on the first export.
 macOS may ask for permission to read Apple Notes. If macOS blocks the Notes
 database, the app asks Notes to save original attachments through Automation.
 
-Choose **All Formats** to copy the notes and their attached files without
-generating extra file types. Use **Note Format** to save the note body as
-Markdown, HTML, or plain text. Markdown is the default. The same mode is
-available from the command line with
+Markdown is the default. Both formats create a snapshot in an `md/` or
+`pdf/` folder in the destination. The same mode is available from the
+command line with
 [`--markdown-only`](GUIDE-ADVANCED.md#markdown-and-original-attachments-snapshot).
 
 Open **Sync** to connect Apple Notes to a dedicated Markdown folder. Choose the
@@ -91,9 +93,8 @@ Click **Enable AI Export**, then paste the copied Codex setup command into
 Terminal and open a new Codex session. The `export_notes` tool uses the saved
 settings and returns the output folder and note count. Ask for a small sample
 with “Export up to one note.” AI exports go into **AI Exports** in your chosen
-destination. Snapshot modes create a new folder for each run. **Custom Formats**
-updates an incremental export there and lets the assistant request additional
-Markdown, PDF, or Word output.
+destination. Each run creates a new snapshot folder using the format saved
+in the app.
 
 Use **Update Saved Settings** after changing the options you want AI exports
 to use. **Disable AI Export** prevents future calls. macOS may ask you to allow

@@ -390,6 +390,36 @@ def test_exports_include_inline_images_and_original_attachments(env, format_name
         assert note_file.read_text() == note_body
 
 
+def test_pdf_snapshot_publishes_only_documents(env):
+    inline = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII="
+    write_library(env, [_note(1, "Scones", html=f'<p>Body</p><img src="data:image/png;base64,{inline}">')])
+    chrome = env["tmp"] / "chrome"
+    chrome.write_text(f"""#!{sys.executable}
+from pathlib import Path
+import sys
+from urllib.parse import unquote, urlsplit
+from bs4 import BeautifulSoup
+
+source = Path(unquote(urlsplit(sys.argv[-1]).path))
+soup = BeautifulSoup(source.read_text(), "html.parser")
+assert soup.p.string == "Body"
+image = source.parent / unquote(soup.img["src"])
+assert image.read_bytes().startswith(b"\\x89PNG")
+output = next(arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("--print-to-pdf="))
+Path(output).write_bytes(b"%PDF-1.4 fixture")
+""")
+    chrome.chmod(0o700)
+    options = {"NOTES_EXPORT_CHROME": str(chrome)}
+    flags = ("--markdown-only", "--note-output", "pdf", "--json-log")
+    result = run(env, *flags, extra_env=options)
+    assert result.returncode == 0, result.stderr
+    assert events_of(result)[0]["formats"] == ["pdf"]
+    pdf = env["root"] / "pdf/iCloud-Food/Scones.pdf"
+    assert [path for path in env["root"].rglob("*") if path.is_file()] == [pdf]
+    assert pdf.read_bytes() == b"%PDF-1.4 fixture"
+    assert run(env, *flags, extra_env=options).returncode == 1
+
+
 @pytest.mark.parametrize("notes_can_save", [True, False])
 def test_attachment_permission_refusal_uses_notes_and_preserves_export(env, notes_can_save):
     from tests.test_extract_pdf_attachments import _create_notes_db

@@ -1,44 +1,31 @@
 import Foundation
 
-enum ExportMode: String, CaseIterable, Identifiable {
-    case allFormats = "markdownOnly"
-    case notesAndPictures, standard
-
-    var id: Self { self }
-    var title: String {
-        switch self {
-        case .allFormats: "All Formats"
-        case .notesAndPictures: "Notes & Pictures"
-        case .standard: "Custom Formats"
-        }
-    }
-}
-
 enum NoteOutput: String, CaseIterable, Identifiable {
     case markdown = "md"
-    case html
-    case text
+    case pdf
 
     var id: Self { self }
     var title: String {
         switch self {
         case .markdown: "Markdown"
-        case .html: "HTML"
-        case .text: "Plain Text"
+        case .pdf: "PDF"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .markdown: "Saves images as separate files"
+        case .pdf: "Embeds images in each PDF"
         }
     }
 }
 
 struct ExportSettings {
     var destination: URL
-    var mode: ExportMode
     var nestedFolders: Bool
     var noteFolders: Bool
     var noteOutput: NoteOutput
-    var pdf: Bool
-    var word: Bool
-    var epub: Bool
-    var customOriginalAttachments: Bool
+    var copyOriginalAttachments: Bool
     var folderIDs: String
     var noteLimit: Int?
     var modifiedAfter: Date? = nil
@@ -51,17 +38,12 @@ struct ExportSettings {
         var args = ["--json-log",
                     "--sync", "false", "--sync-only", "false"]
         if nestedFolders { args.append("--folder-hierarchy") }
-        if noteFolders { args.append("--note-folders") }
-        args.append("--allow-missing-originals")
-        if mode == .standard {
-            args += ["--convert-markdown", String(noteOutput == .markdown),
-                     "--export-text", String(noteOutput == .text), "--convert-pdf", String(pdf),
-                     "--convert-word", String(word), "--convert-epub", String(epub),
-                     "--extract-original-attachments", String(noteOutput == .markdown && customOriginalAttachments)]
-        } else {
-            args += ["--markdown-only", "--note-output", noteOutput.rawValue,
-                     "--original-attachments", String(mode == .allFormats)]
+        if noteOutput == .markdown {
+            if noteFolders { args.append("--note-folders") }
+            args.append("--allow-missing-originals")
         }
+        args += ["--markdown-only", "--note-output", noteOutput.rawValue,
+                 "--original-attachments", String(noteOutput == .markdown && copyOriginalAttachments)]
         if !folderIDs.isEmpty { args += ["--filter-folder-ids", folderIDs] }
         if let noteLimit { args += ["--note-limit", String(noteLimit)] }
         if let modifiedAfter {
@@ -76,7 +58,7 @@ struct ExportSettings {
     }
 
     var outputFolder: URL {
-        mode == .standard ? destination : destination.appendingPathComponent(noteOutput.rawValue, isDirectory: true)
+        destination.appendingPathComponent(noteOutput.rawValue, isDirectory: true)
     }
 }
 
