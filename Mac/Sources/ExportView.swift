@@ -20,19 +20,58 @@ struct ExportView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                exportOptions
-                folderOptions
-                advancedOptions
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Export from Apple Notes")
+                        .font(.system(size: 23, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+
+                    VStack(spacing: 0) {
+                        settingRow("Save to", icon: "folder", detail: destinationDetail) {
+                            Button(destination.isEmpty ? "Choose…" : "Change…", action: chooseFolder)
+                                .accessibilityLabel("Choose destination folder")
+                        }
+                        rowDivider
+                        settingRow("Notes", icon: "note.text", detail: folderDetail) {
+                            Button("Choose…") { model.chooseFolders(folderIDs) }
+                                .accessibilityLabel("Choose Notes folders")
+                        }
+                        rowDivider
+                        settingRow("Format", icon: "doc.text", detail: formatDetail) {
+                            Picker("Export format", selection: $mode) {
+                                ForEach(ExportMode.allCases) { Text($0.title).tag($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                        if mode == .standard {
+                            rowDivider
+                            customFormats
+                        }
+                    }
+                    .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(.primary.opacity(0.07))
+                            .allowsHitTesting(false)
+                    }
+
+                    advancedOptions
+                }
+                .frame(maxWidth: 550, alignment: .leading)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
             }
-            .formStyle(.grouped)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .disabled(model.running)
 
             Divider()
             footer
-                .padding(.horizontal, 20)
+                .frame(maxWidth: 550)
+                .padding(.horizontal, 26)
                 .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
                 .layoutPriority(1)
         }
         .font(.system(size: 14))
@@ -43,122 +82,146 @@ struct ExportView: View {
         }
     }
 
-    private var exportOptions: some View {
-        Group {
-            Section {
-                LabeledContent {
-                    Button(destination.isEmpty ? "Choose Folder…" : "Change…", action: chooseFolder)
-                        .accessibilityLabel("Choose destination folder")
-                } label: {
-                    Text("Destination Folder")
-                    if !destination.isEmpty {
-                        Text((destination as NSString).abbreviatingWithTildeInPath)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(destination)
-                    }
-                }
-            } header: { heading("Destination") }
+    private var destinationDetail: String {
+        destination.isEmpty ? "Choose a destination folder" : (destination as NSString).abbreviatingWithTildeInPath
+    }
 
-            Section {
-                Picker("Export Format", selection: $mode) {
-                    ForEach(ExportMode.allCases) { Text($0.title).tag($0) }
-                }
-                if mode == .standard {
+    private var folderDetail: String {
+        let selected = folderIDs.split(separator: ",")
+        if selected.isEmpty { return "All folders" }
+        if selected.count == 1, let id = selected.first, let folder = model.notesFolders.first(where: { $0.id == id }) {
+            return "\(folder.account) / \(folder.path)"
+        }
+        return selected.count == 1 ? "1 folder selected" : "\(selected.count) folders selected"
+    }
+
+    private var formatDetail: String {
+        if mode == .standard { return "Choose the file types to create" }
+        return originalAttachments ? "Includes pictures and original attachments" : "Includes inline pictures"
+    }
+
+    private func settingRow<Action: View>(_ title: String, icon: String, detail: String,
+                                         @ViewBuilder action: () -> Action) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).fontWeight(.medium)
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(detail)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 12)
+            action()
+                .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    private var rowDivider: some View {
+        Divider().padding(.leading, 46)
+    }
+
+    private var customFormats: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
                     Toggle("Markdown", isOn: $markdown)
                     Toggle("Plain Text", isOn: $text)
                     Toggle("PDF Documents", isOn: $pdf)
+                }
+                VStack(alignment: .leading, spacing: 8) {
                     Toggle("Word Documents", isOn: $word)
                     Toggle("EPUB Books", isOn: $epub)
-                    Toggle("Copy Original PDF Attachments", isOn: $pdfAttachments)
-                        .disabled(!markdown)
-                }
-            } header: {
-                heading("Export Format")
-            } footer: {
-                if mode == .markdownOnly {
-                    Text(originalAttachments ? "Exports Markdown, inline pictures, and original files stored on this Mac." : "Exports Markdown and inline pictures.")
-                        .font(.system(size: 12))
                 }
             }
+            Toggle("Copy Original PDF Attachments", isOn: $pdfAttachments)
+                .disabled(!markdown)
         }
-    }
-
-    private var folderOptions: some View {
-        Section {
-            LabeledContent {
-                Button("Choose Folders…") { model.chooseFolders(folderIDs) }
-            } label: {
-                Text("Folders to Export")
-                Text(folderIDs.isEmpty ? "All Apple Notes folders" : "\(folderIDs.split(separator: ",").count) folders selected")
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            heading("Notes")
-        }
+        .toggleStyle(.checkbox)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .padding(.leading, 32)
     }
 
     private var advancedOptions: some View {
-        Section {
-            DisclosureGroup {
-                Toggle("Mirror Apple Notes Folders", isOn: $nestedFolders)
-                Toggle("Keep Each Note in Its Own Folder", isOn: $noteFolders)
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Mirror folder structure", isOn: $nestedFolders)
+                Toggle("Put each note in its own folder", isOn: $noteFolders)
                     .disabled(mode == .standard && !markdown)
                 if mode == .markdownOnly {
                     Toggle("Include Original Attachments", isOn: $originalAttachments)
-                    Text("Copies PDFs and other original files from Apple Notes’ protected storage.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .help("Copies PDFs and other files from Apple Notes’ protected storage.")
                 }
-                Toggle("Limit Export to a Sample", isOn: $sampleEnabled)
+                Toggle("Limit to a sample", isOn: $sampleEnabled)
                 if sampleEnabled {
-                    TextField("Number of Notes", text: $sampleCount)
+                    HStack {
+                        Text("Number of notes")
+                        TextField("Number of notes", text: $sampleCount)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 70)
+                    }
                 }
-            } label: {
-                Text("Advanced Options")
             }
+            .toggleStyle(.checkbox)
+            .padding(.top, 10)
+        } label: {
+            Text("Advanced Options")
+                .font(.system(size: 13, weight: .medium))
         }
+        .padding(.horizontal, 4)
     }
 
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(model.status).fontWeight(.medium)
+                if model.running || model.error != nil || model.output != nil || model.status == "Export cancelled" {
+                    Text(model.status).fontWeight(.medium)
+                }
                 if let error = model.error {
                     Text(error).font(.system(size: 12)).foregroundStyle(.red)
                         .lineLimit(3)
                         .help(error)
-                } else if model.running {
-                    if mode == .markdownOnly {
-                        Text("Files appear in the destination after the export finishes.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
+                } else if model.running, !model.cancelling {
                     if let progress = model.progress {
                         ProgressView(value: progress)
                     } else {
                         ProgressView().progressViewStyle(.linear)
                     }
                 } else if !validLimit {
-                    Text("Enter a positive number of notes for the sample.").font(.system(size: 12)).foregroundStyle(.red)
+                    Text("Enter a positive number of notes for the sample.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
                 }
             }
-            Spacer()
-            if let output = model.output {
-                Button("Show in Finder") { NSWorkspace.shared.open(output) }
+            Spacer(minLength: 10)
+            if model.running {
+                Button("Cancel Export", action: model.cancel)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(model.cancelling)
+            } else {
+                if let output = model.output {
+                    Button("Show in Finder") { NSWorkspace.shared.open(output) }
+                }
+                Button("Export Notes", action: start)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(destination.isEmpty || !validLimit)
             }
-            Button("Export Notes", action: start)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(destination.isEmpty || !validLimit || model.running)
         }
+        .frame(minHeight: 25)
     }
 
     private var validLimit: Bool { !sampleEnabled || (Int(sampleCount) ?? 0) > 0 }
-
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.system(size: 16, weight: .semibold))
-    }
 
     private func chooseFolder() {
         let panel = NSOpenPanel()

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 @main
@@ -33,10 +34,11 @@ struct ExportSmoke {
         """#.write(to: script, atomically: true, encoding: .utf8)
 
         let model = ExportModel(script: script)
-        model.start(ExportSettings(destination: destination, mode: .markdownOnly,
+        let settings = ExportSettings(destination: destination, mode: .markdownOnly,
                                    nestedFolders: true, noteFolders: true, markdown: true, text: false,
                                    pdf: false, word: false, epub: false, pdfAttachments: true,
-                                   originalAttachments: false, folderIDs: "x-coredata://TEST/ICFolder/p4", noteLimit: 3))
+                                   originalAttachments: false, folderIDs: "x-coredata://TEST/ICFolder/p4", noteLimit: 3)
+        model.start(settings)
         let deadline = ContinuousClock.now + .seconds(10)
         while model.running && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
@@ -49,5 +51,37 @@ struct ExportSmoke {
                              userInfo: [NSLocalizedDescriptionKey: model.error ?? model.status])
         }
         print("Native export runner passed settings, processed events, and reported the output folder.")
+
+        let cancellableScript = root.appendingPathComponent("cancellable.zsh")
+        let childPIDFile = root.appendingPathComponent("child.pid")
+        try #"""
+        trap 'wait; exit 130' TERM
+        /bin/sleep 30 &
+        print -r -- $! > "${0:h}/child.pid"
+        print -r -- '{"type":"stage","stage":"export","status":"started"}'
+        wait
+        """#.write(to: cancellableScript, atomically: true, encoding: .utf8)
+
+        let cancellable = ExportModel(script: cancellableScript)
+        cancellable.start(settings)
+        let startDeadline = ContinuousClock.now + .seconds(10)
+        while !manager.fileExists(atPath: childPIDFile.path) && ContinuousClock.now < startDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard let childPID = Int32(try String(contentsOf: childPIDFile, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        cancellable.cancel()
+        let cancelDeadline = ContinuousClock.now + .seconds(5)
+        while cancellable.running && ContinuousClock.now < cancelDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard !cancellable.running, cancellable.status == "Export cancelled",
+              cancellable.error == nil, cancellable.output == nil,
+              kill(childPID, 0) == -1, errno == ESRCH else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: cancellable.status])
+        }
+        print("Cancelling an export stopped its child process and returned the app to idle.")
     }
 }

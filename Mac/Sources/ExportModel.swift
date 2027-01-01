@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 private struct ExportEvent: Decodable {
@@ -13,6 +14,8 @@ private struct ExportEvent: Decodable {
 @MainActor
 final class ExportModel: ObservableObject {
     @Published private(set) var running = false
+    @Published private(set) var cancelling = false
+    private var exportProcess: Process?
     @Published private(set) var status = "Ready to export"
     @Published private(set) var error: String?
     @Published private(set) var progress: Double?
@@ -59,6 +62,7 @@ final class ExportModel: ObservableObject {
     func start(_ settings: ExportSettings) {
         guard !running else { return }
         error = nil
+        cancelling = false
         awaitingAutomationConsent = false
         output = nil
         progress = nil
@@ -67,8 +71,40 @@ final class ExportModel: ObservableObject {
         Task { await run(settings) }
     }
 
+    func cancel() {
+        guard running, !cancelling else { return }
+        cancelling = true
+        status = "Cancelling export…"
+        progress = nil
+        guard let process = exportProcess, process.isRunning else { return }
+        let pid = process.processIdentifier
+        if getpgid(pid) == pid {
+            // Process gives the exporter its own group. Stop its converters and
+            // AppleScript process as well so the temporary snapshot can be cleaned up.
+            kill(-pid, SIGTERM)
+        } else {
+            process.terminate()
+        }
+
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard exportProcess === process, process.isRunning else { return }
+            if getpgid(pid) == pid { kill(-pid, SIGKILL) }
+            else { kill(pid, SIGKILL) }
+        }
+    }
+
     private func run(_ settings: ExportSettings) async {
-        defer { running = false; progress = nil }
+        defer {
+            exportProcess = nil
+            running = false
+            cancelling = false
+            progress = nil
+        }
+        guard !cancelling else {
+            status = "Export cancelled"
+            return
+        }
         do {
             guard let script else {
                 throw CocoaError(.fileNoSuchFile)
@@ -96,24 +132,31 @@ final class ExportModel: ObservableObject {
             process.standardError = logHandle
 
             try process.run()
+            exportProcess = process
             let events = pipe.fileHandleForReading
             for try await line in events.bytes.lines {
                 if let event = try? JSONDecoder().decode(ExportEvent.self, from: Data(line.utf8)) {
-                    update(event)
+                    if !cancelling { update(event) }
                 }
             }
             await Task.detached { process.waitUntilExit() }.value
             if process.terminationStatus == 0 {
                 status = "Export complete"
                 output = settings.outputFolder
+            } else if cancelling {
+                status = "Export cancelled"
             } else {
                 status = "Export needs attention"
                 let details = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
                 error = failureMessage(code: process.terminationStatus, log: details, mode: settings.mode)
             }
         } catch {
-            status = "Couldn’t start export"
-            self.error = error.localizedDescription
+            if cancelling {
+                status = "Export cancelled"
+            } else {
+                status = "Couldn’t start export"
+                self.error = error.localizedDescription
+            }
         }
     }
 
