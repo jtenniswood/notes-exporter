@@ -4,39 +4,15 @@ import SwiftUI
 struct ExportView: View {
     @ObservedObject var model: ExportModel
     @AppStorage("destination") private var destination = ""
-    @AppStorage("nestedFolders") private var nestedFolders = true
-    @AppStorage("noteFolders") private var noteFolders = true
     @AppStorage("noteOutput") private var noteOutput: NoteOutput = .markdown
     @AppStorage("pdfAttachments") private var copyOriginalAttachments = true
     @AppStorage("selectedFolderIDs") private var folderIDs = ""
-    @AppStorage("sampleEnabled") private var sampleEnabled = false
-    @AppStorage("sampleCount") private var sampleCount = "10"
-
-    @AppStorage("syncDestination") private var syncDestination = ""
-    @AppStorage("syncFolderIDs") private var syncFolderIDs = ""
-    @AppStorage("syncCreateNew") private var syncCreateNew = false
-    private var workflow: NotesWorkflow { model.workflow }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Workflow", selection: $model.workflow) {
-                ForEach(NotesWorkflow.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 220)
-            .padding(.vertical, 12)
-            .disabled(model.running)
-            Divider()
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if workflow == .export {
-                        exportOptions
-                        Button("AI Export…") { model.showsAIExport = true }
-                    } else {
-                        syncOptions
-                    }
+                    exportOptions
                 }
                 .frame(maxWidth: 550, alignment: .leading)
                 .padding(.horizontal, 26)
@@ -59,17 +35,8 @@ struct ExportView: View {
         .controlSize(.regular)
         .sheet(isPresented: $model.showsFolderPicker) {
             NotesFolderPicker(model: model) { selection in
-                let ids = selection.sorted().joined(separator: ",")
-                if workflow == .sync { syncFolderIDs = ids }
-                else { folderIDs = ids }
+                folderIDs = selection.sorted().joined(separator: ",")
             }
-        }
-        .onChange(of: workflow) {
-            model.clearResult()
-            model.syncConflict = .abort
-        }
-        .sheet(isPresented: $model.showsAIExport) {
-            AIExportSettingsView(settings: destination.isEmpty || !validLimit ? nil : exportSettings)
         }
     }
 
@@ -129,78 +96,15 @@ struct ExportView: View {
                 .strokeBorder(.primary.opacity(0.07))
                 .allowsHitTesting(false)
         }
-
-        advancedOptions
-    }
-
-    @ViewBuilder
-    private var syncOptions: some View {
-        Text("Sync Apple Notes with Markdown")
-            .font(.system(size: 23, weight: .semibold))
-            .accessibilityAddTraits(.isHeader)
-
-        VStack(spacing: 0) {
-            settingRow("Markdown Folder", icon: "folder", detail: destinationDetail) {
-                Button(syncDestination.isEmpty ? "Choose…" : "Change…", action: chooseFolder)
-                    .accessibilityLabel("Choose Markdown folder")
-            }
-            rowDivider
-            settingRow("Apple Notes", icon: "note.text", detail: folderDetail) {
-                Button("Choose…") { model.chooseFolders(syncFolderIDs) }
-                    .accessibilityLabel("Choose Notes folders for sync")
-            }
-            rowDivider
-            settingRow("Import New Markdown", icon: "plus.square",
-                       detail: "Create Apple Notes from new files in the Markdown folder") {
-                Toggle("Import new Markdown", isOn: $syncCreateNew)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-            rowDivider
-            settingRow("Conflicts", icon: "arrow.triangle.branch",
-                       detail: "When a note changed in both places") {
-                Picker("Conflict handling", selection: $model.syncConflict) {
-                    ForEach(SyncConflict.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-            }
-        }
-        .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(.primary.opacity(0.07))
-                .allowsHitTesting(false)
-        }
-
-        Text("Sync runs on demand. Locked notes and notes with attachments are skipped. Missing items are kept on the other side.")
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-        if !model.syncIssues.isEmpty {
-            DisclosureGroup("Sync details (\(model.syncIssues.count))") {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(model.syncIssues.indices, id: \.self) { index in
-                        Text(model.syncIssues[index])
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                }
-                .padding(.vertical, 8)
-            }
-        }
     }
 
     private var destinationDetail: String {
         if model.destinationError != nil { return "Destination needs attention" }
-        let path = workflow == .sync ? syncDestination : destination
-        return path.isEmpty ? "Choose a destination folder" : (path as NSString).abbreviatingWithTildeInPath
+        return destination.isEmpty ? "Choose a destination folder" : (destination as NSString).abbreviatingWithTildeInPath
     }
 
     private var folderDetail: String {
-        let selected = (workflow == .sync ? syncFolderIDs : folderIDs).split(separator: ",")
+        let selected = folderIDs.split(separator: ",")
         if selected.isEmpty { return "All folders" }
         if selected.count == 1, let id = selected.first, let folder = model.notesFolders.first(where: { $0.id == id }) {
             return "\(folder.account) / \(folder.path)"
@@ -237,54 +141,6 @@ struct ExportView: View {
         Divider().padding(.leading, 46)
     }
 
-    private var advancedOptions: some View {
-        DisclosureGroup {
-            VStack(spacing: 0) {
-                advancedRow("Mirror folder structure", isOn: $nestedFolders)
-                Divider().padding(.horizontal, 12)
-                if noteOutput == .markdown {
-                    advancedRow("One folder per note", isOn: $noteFolders)
-                    Divider().padding(.horizontal, 12)
-                }
-                advancedRow("Limit to a sample", isOn: $sampleEnabled)
-                if sampleEnabled {
-                    HStack {
-                        Text("Number of notes")
-                        Spacer()
-                        TextField("Number of notes", text: $sampleCount)
-                            .labelsHidden()
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 68)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-            .padding(.top, 9)
-        } label: {
-            Text("Advanced Options")
-                .font(.system(size: 13, weight: .medium))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func advancedRow(_ title: String, isOn: Binding<Bool>) -> some View {
-        HStack {
-            Text(title)
-                .accessibilityHidden(true)
-            Spacer()
-            Toggle(title, isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .accessibilityLabel(title)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-    }
-
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
@@ -303,79 +159,52 @@ struct ExportView: View {
                     }
                 } else if let warning = model.warning {
                     Text(warning).font(.system(size: 12)).foregroundStyle(.secondary)
-                } else if let summary = model.syncSummary {
-                    Text(summary).font(.system(size: 12)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if workflow == .export, !validLimit {
-                    Text("Enter a positive number of notes for the sample.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.red)
                 }
             }
             Spacer(minLength: 10)
             if model.running {
-                Button(workflow == .sync ? "Cancel Sync" : "Cancel Export", action: model.cancel)
+                Button("Cancel Export", action: model.cancel)
                     .keyboardShortcut(.cancelAction)
                     .disabled(model.cancelling)
             } else {
                 if let output = model.output {
                     Button("Show in Finder") { NSWorkspace.shared.open(output) }
                 }
-                if workflow == .sync {
-                    Button("Preview") { startSync(dryRun: true) }
-                        .disabled(syncDestination.isEmpty)
-                    Button("Sync Now") { startSync(dryRun: false) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(syncDestination.isEmpty)
-                } else {
-                    Button("Export Notes", action: start)
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(destination.isEmpty || model.destinationError != nil || !validLimit)
-                }
+                Button("Export Notes", action: start)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(destination.isEmpty || model.destinationError != nil)
             }
         }
         .frame(minHeight: 25)
     }
 
-    private var validLimit: Bool { !sampleEnabled || (Int(sampleCount) ?? 0) > 0 }
-
     private func chooseFolder() {
         let panel = NSOpenPanel()
-        let syncing = workflow == .sync
-        let path = syncing ? syncDestination : destination
-        panel.title = syncing ? "Choose Markdown Folder" : "Choose Destination Folder"
+        panel.title = "Choose Destination Folder"
         panel.prompt = "Choose"
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        if !path.isEmpty { panel.directoryURL = URL(fileURLWithPath: path, isDirectory: true) }
+        if !destination.isEmpty {
+            panel.directoryURL = URL(fileURLWithPath: destination, isDirectory: true)
+        }
         panel.begin { response in
             if response == .OK, let folder = panel.url {
                 model.clearResult()
-                if syncing { syncDestination = folder.path }
-                else { destination = folder.path }
-                model.checkDestination(folder, writing: !syncing)
+                destination = folder.path
+                model.checkDestination(folder)
             }
         }
-    }
-
-    private func startSync(dryRun: Bool) {
-        model.startSync(DestinationSyncSettings(
-            destination: URL(fileURLWithPath: syncDestination, isDirectory: true),
-            folderIDs: syncFolderIDs, createNew: syncCreateNew, conflict: model.syncConflict, dryRun: dryRun
-        ))
-        if !dryRun { model.syncConflict = .abort }
     }
 
     private var exportSettings: ExportSettings {
         ExportSettings(
             destination: URL(fileURLWithPath: destination, isDirectory: true),
-            nestedFolders: nestedFolders, noteFolders: noteFolders, noteOutput: noteOutput,
+            noteOutput: noteOutput,
             copyOriginalAttachments: copyOriginalAttachments,
             folderIDs: folderIDs,
-            noteLimit: sampleEnabled ? Int(sampleCount) : nil,
             modifiedAfter: model.filterByDate ? model.modifiedAfter : nil
         )
     }

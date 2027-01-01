@@ -10,52 +10,10 @@ private struct ExportEvent: Decodable {
     var state: String?
     var status: String?
     var reason: String?
-    var path: String?
-    var message: String?
-    var pulled: Int?
-    var pushed: Int?
-    var created: Int?
-    var unchanged: Int?
-    var conflicts: Int?
-    var skipped: Int?
-    var errors: Int?
-}
-
-private enum ExportRun {
-    case export(ExportSettings)
-    case sync(DestinationSyncSettings)
-
-    var arguments: [String] {
-        switch self {
-        case .export(let settings): settings.arguments
-        case .sync(let settings): settings.arguments
-        }
-    }
-
-    var outputFolder: URL? {
-        switch self {
-        case .export(let settings): settings.outputFolder
-        case .sync(let settings): settings.dryRun ? nil : settings.destination
-        }
-    }
-
-    var name: String {
-        switch self {
-        case .export: "Export"
-        case .sync(let settings): settings.dryRun ? "Sync preview" : "Sync"
-        }
-    }
-
-    var isPreview: Bool {
-        if case .sync(let settings) = self { return settings.dryRun }
-        return false
-    }
 }
 
 @MainActor
 final class ExportModel: ObservableObject {
-    @Published var workflow: NotesWorkflow = .export
-    @Published var syncConflict: SyncConflict = .abort
     @Published private(set) var running = false
     @Published private(set) var cancelling = false
     private var exportProcess: Process?
@@ -63,15 +21,11 @@ final class ExportModel: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var warning: String?
     @Published private(set) var progress: Double?
-    @Published private(set) var syncSummary: String?
-    @Published private(set) var syncIssues: [String] = []
     @Published private(set) var finished = false
-    private var currentRun: ExportRun?
     private var awaitingAutomationConsent = false
     @Published private(set) var output: URL?
     private let script: URL?
     @Published var showsFolderPicker = false
-    @Published var showsAIExport = false
     @Published var folderSearch = ""
     @Published var folderSelection: Set<String> = []
     @Published var expandedFolders: Set<String> = []
@@ -123,7 +77,7 @@ final class ExportModel: ObservableObject {
     }
 
     @discardableResult
-    func checkDestination(_ folder: URL, writing: Bool = true) -> Bool {
+    func checkDestination(_ folder: URL) -> Bool {
         destinationError = nil
         var isDirectory: ObjCBool = false
         let manager = FileManager.default
@@ -131,7 +85,6 @@ final class ExportModel: ObservableObject {
             destinationError = "Choose a destination folder that is available on this Mac."
             return false
         }
-        guard writing else { return true }
         let probe = folder.appendingPathComponent(".notes-exporter-check-\(UUID().uuidString)", isDirectory: true)
         do {
             try manager.createDirectory(at: probe, withIntermediateDirectories: false,
@@ -150,36 +103,25 @@ final class ExportModel: ObservableObject {
         error = nil
         warning = nil
         output = nil
-        syncSummary = nil
-        syncIssues = []
         finished = false
     }
 
     func start(_ settings: ExportSettings) {
-        start(.export(settings), destination: settings.destination)
-    }
-
-    func startSync(_ settings: DestinationSyncSettings) {
-        start(.sync(settings), destination: settings.destination)
-    }
-
-    private func start(_ operation: ExportRun, destination: URL) {
         guard !running else { return }
         clearResult()
-        guard checkDestination(destination, writing: !operation.isPreview) else { return }
+        guard checkDestination(settings.destination) else { return }
         cancelling = false
         awaitingAutomationConsent = false
         progress = nil
-        currentRun = operation
         running = true
-        status = "Preparing \(operation.name.lowercased())…"
-        Task { await run(operation) }
+        status = "Preparing export…"
+        Task { await run(settings) }
     }
 
     func cancel() {
         guard running, !cancelling else { return }
         cancelling = true
-        status = "Cancelling \(currentRun?.name.lowercased() ?? "export")…"
+        status = "Cancelling export…"
         progress = nil
         guard let process = exportProcess, process.isRunning else { return }
         let pid = process.processIdentifier
@@ -199,17 +141,16 @@ final class ExportModel: ObservableObject {
         }
     }
 
-    private func run(_ operation: ExportRun) async {
+    private func run(_ settings: ExportSettings) async {
         defer {
             exportProcess = nil
-            currentRun = nil
             finished = true
             running = false
             cancelling = false
             progress = nil
         }
         guard !cancelling else {
-            status = "\(operation.name) cancelled"
+            status = "Export cancelled"
             return
         }
         do {
@@ -230,7 +171,7 @@ final class ExportModel: ObservableObject {
             let pipe = Pipe()
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            process.arguments = [script.path, "--venv-dir", venv.path] + operation.arguments
+            process.arguments = [script.path, "--venv-dir", venv.path] + settings.arguments
             var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("NOTES_EXPORT_") }
             environment["PATH"] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
                 .joined(separator: ":")
@@ -248,59 +189,26 @@ final class ExportModel: ObservableObject {
             }
             await Task.detached { process.waitUntilExit() }.value
             if cancelling {
-                status = "\(operation.name) cancelled"
+                status = "Export cancelled"
             } else if process.terminationStatus == 0 {
-                status = "\(operation.name) complete"
-                output = operation.outputFolder
+                status = "Export complete"
+                output = settings.outputFolder
             } else {
-                status = "\(operation.name) needs attention"
-                if case .sync = operation, syncSummary != nil {
-                    output = operation.outputFolder
-                } else {
-                    let details = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-                    error = failureMessage(code: process.terminationStatus, log: details)
-                }
+                status = "Export needs attention"
+                let details = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+                error = failureMessage(code: process.terminationStatus, log: details)
             }
         } catch {
             if cancelling {
-                status = "\(operation.name) cancelled"
+                status = "Export cancelled"
             } else {
-                status = "Couldn’t start \(operation.name.lowercased())"
+                status = "Couldn’t start export"
                 self.error = error.localizedDescription
             }
         }
     }
 
     private func update(_ event: ExportEvent) {
-        if case .sync(let settings) = currentRun {
-            switch event.type {
-            case "summary":
-                let activity = [
-                    "\(event.pulled ?? 0) from Notes",
-                    "\(event.pushed ?? 0) to Notes",
-                    "\(event.created ?? 0) new",
-                    "\(event.unchanged ?? 0) unchanged",
-                    "\(event.conflicts ?? 0) conflicts",
-                    "\(event.skipped ?? 0) skipped",
-                    "\(event.errors ?? 0) errors"
-                ]
-                syncSummary = activity.joined(separator: " · ")
-            case "pulled", "pushed", "created", "conflicts", "skipped", "errors":
-                awaitingAutomationConsent = false
-                status = settings.dryRun ? "Checking for changes…" : "Syncing notes…"
-                guard ["conflicts", "skipped", "errors"].contains(event.type) else { break }
-                if let message = event.message {
-                    syncIssues.append([event.path, message].compactMap { $0 }.joined(separator: " · "))
-                }
-            case "error":
-                error = event.message
-            default:
-                break
-            }
-            if event.type == "stage", event.stage == "sync", !awaitingAutomationConsent {
-                status = settings.dryRun ? "Checking for changes…" : "Syncing notes…"
-            }
-        }
         if event.type == "warning", event.reason == "notes_storage_denied" {
             warning = "Some original attachments couldn’t be copied. The notes and available files were exported."
         }
