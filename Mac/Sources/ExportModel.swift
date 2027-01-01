@@ -26,6 +26,8 @@ final class ExportModel: ObservableObject {
     @Published var folderSearch = ""
     @Published var folderSelection: Set<String> = []
     @Published var expandedFolders: Set<String> = []
+    @Published var filterByDate = false
+    @Published var modifiedAfter = Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now
     @Published private(set) var destinationError: String?
     @Published private(set) var notesFolders: [NotesFolder] = []
     @Published private(set) var loadingFolders = false

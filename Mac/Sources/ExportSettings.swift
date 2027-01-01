@@ -21,6 +21,7 @@ struct ExportSettings {
     var originalAttachments: Bool
     var folderIDs: String
     var noteLimit: Int?
+    var modifiedAfter: Date? = nil
 
     var arguments: [String] {
         var args = ["--root-dir", destination.path, "--json-log",
@@ -37,6 +38,14 @@ struct ExportSettings {
         }
         if !folderIDs.isEmpty { args += ["--filter-folder-ids", folderIDs] }
         if let noteLimit { args += ["--note-limit", String(noteLimit)] }
+        if let modifiedAfter {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.timeZone = .current
+            formatter.dateFormat = "yyyy-MM-dd"
+            args += ["--modified-after", formatter.string(from: modifiedAfter)]
+        }
         return args
     }
 

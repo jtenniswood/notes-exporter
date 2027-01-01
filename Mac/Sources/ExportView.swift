@@ -37,6 +37,21 @@ struct ExportView: View {
                                 .accessibilityLabel("Choose Notes folders")
                         }
                         rowDivider
+                        settingRow("Modified after", icon: "calendar",
+                                   detail: model.filterByDate ? "Uses the note’s last edit date" : "Any date") {
+                            HStack(spacing: 10) {
+                                if model.filterByDate {
+                                    DatePicker("Modification cutoff", selection: $model.modifiedAfter,
+                                               displayedComponents: .date)
+                                        .labelsHidden()
+                                }
+                                Toggle("Filter by modification date", isOn: $model.filterByDate)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                            }
+                        }
+                        rowDivider
                         settingRow("Format", icon: "doc.text", detail: formatDetail) {
                             Picker("Export format", selection: $mode) {
                                 ForEach(ExportMode.allCases) { Text($0.title).tag($0) }
@@ -276,7 +291,8 @@ struct ExportView: View {
             nestedFolders: nestedFolders, noteFolders: noteFolders, markdown: markdown,
             text: text, pdf: pdf, word: word, epub: epub, customOriginalAttachments: customOriginalAttachments,
             originalAttachments: originalAttachments, folderIDs: folderIDs,
-            noteLimit: sampleEnabled ? Int(sampleCount) : nil
+            noteLimit: sampleEnabled ? Int(sampleCount) : nil,
+            modifiedAfter: model.filterByDate ? model.modifiedAfter : nil
         ))
     }
 }

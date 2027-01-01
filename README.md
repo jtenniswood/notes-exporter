@@ -66,9 +66,11 @@ open "build/Notes Exporter.app"
 ```
 
 Choose a destination and export format in the main panel. Use **Choose Folders**
-to select the Apple Notes folders to export. Expand **Advanced Options** for
-folder layout, original attachments, and sample exports. The app installs
-its Python dependencies into its own virtual environment on the first export.
+to select the Apple Notes folders to export. Turn on **Modified after** and pick a
+date to export only notes edited after midnight at the start of that date.
+Expand **Advanced Options** for folder layout, original attachments, and sample
+exports. The app installs its Python dependencies into its own virtual
+environment on the first export.
 macOS may ask for permission to read Apple Notes. Original attachment export
 also needs permission to read the Apple Notes data folder.
 
