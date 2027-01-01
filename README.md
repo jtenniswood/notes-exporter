@@ -86,6 +86,23 @@ Notes folders to include, click **Preview** to review changes, and click
 required to push Markdown edits and new files to Notes.
 [Destination sync setup](GUIDE-ADVANCED.md#sync-with-a-markdown-destination).
 
+To export from Codex, choose your export settings and open **AI Export…**.
+Click **Enable AI Export**, then paste the copied Codex setup command into
+Terminal and open a new Codex session. The `export_notes` tool uses the saved
+settings and returns the output folder and note count. Ask for a small sample
+with “Export up to one note.” AI exports go into **AI Exports** in your chosen
+destination. Snapshot modes create a new folder for each run. **Custom Formats**
+updates an incremental export there and lets the assistant request additional
+Markdown, PDF, or Word output.
+
+Use **Update Saved Settings** after changing the options you want AI exports
+to use. **Disable AI Export** prevents future calls. macOS may ask you to allow
+the MCP client to control Notes. This app feature runs locally over stdio and
+can export notes without a running web service.
+For exports that take longer than Codex's tool timeout, set
+`tool_timeout_sec = 600` under `[mcp_servers.notes-exporter-app]`
+in Codex's `config.toml`.
+
 ## What It Does
 
 **Export** from Apple Notes to multiple formats:

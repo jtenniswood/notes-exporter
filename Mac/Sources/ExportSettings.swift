@@ -44,7 +44,11 @@ struct ExportSettings {
     var modifiedAfter: Date? = nil
 
     var arguments: [String] {
-        var args = ["--root-dir", destination.path, "--json-log",
+        ["--root-dir", destination.path] + options
+    }
+
+    var options: [String] {
+        var args = ["--json-log",
                     "--sync", "false", "--sync-only", "false"]
         if nestedFolders { args.append("--folder-hierarchy") }
         if noteFolders { args.append("--note-folders") }

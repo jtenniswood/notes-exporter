@@ -37,6 +37,7 @@ struct ExportView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if workflow == .export {
                         exportOptions
+                        Button("AI Export…") { model.showsAIExport = true }
                     } else {
                         syncOptions
                     }
@@ -70,6 +71,9 @@ struct ExportView: View {
         .onChange(of: workflow) {
             model.clearResult()
             model.syncConflict = .abort
+        }
+        .sheet(isPresented: $model.showsAIExport) {
+            AIExportSettingsView(settings: destination.isEmpty || !validLimit ? nil : exportSettings)
         }
     }
 
@@ -405,14 +409,18 @@ struct ExportView: View {
         if !dryRun { model.syncConflict = .abort }
     }
 
-    private func start() {
-        model.start(ExportSettings(
+    private var exportSettings: ExportSettings {
+        ExportSettings(
             destination: URL(fileURLWithPath: destination, isDirectory: true), mode: mode,
             nestedFolders: nestedFolders, noteFolders: noteFolders, noteOutput: noteOutput,
             pdf: pdf, word: word, epub: epub, customOriginalAttachments: customOriginalAttachments,
             folderIDs: folderIDs,
             noteLimit: sampleEnabled ? Int(sampleCount) : nil,
             modifiedAfter: model.filterByDate ? model.modifiedAfter : nil
-        ))
+        )
+    }
+
+    private func start() {
+        model.start(exportSettings)
     }
 }

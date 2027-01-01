@@ -71,6 +71,7 @@ final class ExportModel: ObservableObject {
     @Published private(set) var output: URL?
     private let script: URL?
     @Published var showsFolderPicker = false
+    @Published var showsAIExport = false
     @Published var folderSearch = ""
     @Published var folderSelection: Set<String> = []
     @Published var expandedFolders: Set<String> = []
