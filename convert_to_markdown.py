@@ -11,7 +11,7 @@ from notes_export_utils import get_tracker, run_for_notes, file_sha256
 
 def copy_note_sidecars(tracker, note, output_file: Path):
     """Place source HTML and text beside Markdown in note-folder mode."""
-    if not tracker._uses_note_folders():
+    if not tracker._uses_note_folders() or os.getenv("NOTES_EXPORT_MARKDOWN_ONLY") == "true":
         return
 
     filename = note['filename']

@@ -430,3 +430,21 @@ The `--conda-env` flag still works but maps to `--venv-dir` with a deprecation w
 
 - **[Basic Guide](./GUIDE-BASIC.md)** — Simple backup and search
 - **[Technical Reference](./REFERENCE.md)** — All CLI options, environment variables, JSON schemas
+
+### Markdown and Original Attachments Snapshot
+
+```bash
+./exportnotes.zsh --root-dir ~/Downloads/NotesSnapshot --markdown-only --folder-hierarchy
+```
+
+The destination receives an `md/` folder with Markdown and relative attachment
+links. Add `--note-folders` to keep each note and its attachments together.
+The exporter builds HTML and tracking data in a temporary working folder and
+publishes the Markdown tree after a successful run. Each snapshot needs a
+destination without an existing `md/` folder.
+
+The snapshot copies original PDFs and other media files that Apple Notes has
+downloaded to this Mac, including original pictures when present. It also
+extracts pictures embedded by Notes in the rendered HTML, so a note can have
+both an inline picture and a link to its original file. Access to the Notes
+database is required for original attachments.

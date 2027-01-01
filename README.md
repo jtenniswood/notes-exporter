@@ -55,6 +55,26 @@ cd notes-exporter
 Output goes to `~/Downloads/AppleNotesExport/` by default. Use `python3`, not
 `python`: macOS has no `python` command.
 
+## Native Mac App
+
+Build **Notes Exporter.app** on macOS 14 or later using the Xcode Command Line
+Tools and Python 3.9 or later:
+
+```bash
+./Mac/build-app.sh
+open "build/Notes Exporter.app"
+```
+
+Choose a destination, formats, and folder layout in **Export**. Use **Selection**
+to filter accounts or folders and limit the number of notes. The app installs
+its Python dependencies into its own virtual environment on the first export.
+macOS may ask for permission to read Apple Notes. Original attachment export
+also needs permission to read the Apple Notes data folder.
+
+Choose **Markdown & Attachments** to produce a clean `md/` snapshot in a new
+destination. The same mode is available from the command line with
+[`--markdown-only`](GUIDE-ADVANCED.md#markdown-and-original-attachments-snapshot).
+
 ## What It Does
 
 **Export** from Apple Notes to multiple formats:
