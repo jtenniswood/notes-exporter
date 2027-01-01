@@ -16,68 +16,30 @@ struct ExportView: View {
     @AppStorage("sampleEnabled") private var sampleEnabled = false
     @AppStorage("sampleCount") private var sampleCount = "10"
 
+    @AppStorage("syncDestination") private var syncDestination = ""
+    @AppStorage("syncFolderIDs") private var syncFolderIDs = ""
+    @AppStorage("syncCreateNew") private var syncCreateNew = false
+    private var workflow: NotesWorkflow { model.workflow }
+
     var body: some View {
         VStack(spacing: 0) {
+            Picker("Workflow", selection: $model.workflow) {
+                ForEach(NotesWorkflow.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 220)
+            .padding(.vertical, 12)
+            .disabled(model.running)
+            Divider()
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Export from Apple Notes")
-                        .font(.system(size: 23, weight: .semibold))
-                        .accessibilityAddTraits(.isHeader)
-
-                    VStack(spacing: 0) {
-                        settingRow("Save to", icon: "folder", detail: destinationDetail) {
-                            Button(destination.isEmpty ? "Choose…" : "Change…", action: chooseFolder)
-                                .accessibilityLabel("Choose destination folder")
-                        }
-                        rowDivider
-                        settingRow("Notes", icon: "note.text", detail: folderDetail) {
-                            Button("Choose…") { model.chooseFolders(folderIDs) }
-                                .accessibilityLabel("Choose Notes folders")
-                        }
-                        rowDivider
-                        settingRow("Modified after", icon: "calendar",
-                                   detail: model.filterByDate ? "Uses the note’s last edit date" : "Any date") {
-                            HStack(spacing: 10) {
-                                if model.filterByDate {
-                                    DatePicker("Modification cutoff", selection: $model.modifiedAfter,
-                                               displayedComponents: .date)
-                                        .labelsHidden()
-                                }
-                                Toggle("Filter by modification date", isOn: $model.filterByDate)
-                                    .labelsHidden()
-                                    .toggleStyle(.switch)
-                                    .controlSize(.small)
-                            }
-                        }
-                        rowDivider
-                        settingRow("Format", icon: "doc.text", detail: formatDetail) {
-                            Picker("Export format", selection: $mode) {
-                                ForEach(ExportMode.allCases) { Text($0.title).tag($0) }
-                            }
-                            .labelsHidden()
-                            .fixedSize()
-                        }
-                        rowDivider
-                        settingRow("Note Format", icon: "text.alignleft", detail: "How each note is saved") {
-                            Picker("Note format", selection: $noteOutput) {
-                                ForEach(NoteOutput.allCases) { Text($0.title).tag($0) }
-                            }
-                            .labelsHidden()
-                            .fixedSize()
-                        }
-                        if mode == .standard {
-                            rowDivider
-                            customFormats
-                        }
+                    if workflow == .export {
+                        exportOptions
+                    } else {
+                        syncOptions
                     }
-                    .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(.primary.opacity(0.07))
-                            .allowsHitTesting(false)
-                    }
-
-                    advancedOptions
                 }
                 .frame(maxWidth: 550, alignment: .leading)
                 .padding(.horizontal, 26)
@@ -99,17 +61,148 @@ struct ExportView: View {
         .tint(Color(nsColor: .systemBlue))
         .controlSize(.regular)
         .sheet(isPresented: $model.showsFolderPicker) {
-            NotesFolderPicker(model: model) { folderIDs = $0.sorted().joined(separator: ",") }
+            NotesFolderPicker(model: model) { selection in
+                let ids = selection.sorted().joined(separator: ",")
+                if workflow == .sync { syncFolderIDs = ids }
+                else { folderIDs = ids }
+            }
+        }
+        .onChange(of: workflow) {
+            model.clearResult()
+            model.syncConflict = .abort
+        }
+    }
+
+    @ViewBuilder
+    private var exportOptions: some View {
+        Text("Export from Apple Notes")
+            .font(.system(size: 23, weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
+
+        VStack(spacing: 0) {
+            settingRow("Save to", icon: "folder", detail: destinationDetail) {
+                Button(destination.isEmpty ? "Choose…" : "Change…", action: chooseFolder)
+                    .accessibilityLabel("Choose destination folder")
+            }
+            rowDivider
+            settingRow("Notes", icon: "note.text", detail: folderDetail) {
+                Button("Choose…") { model.chooseFolders(folderIDs) }
+                    .accessibilityLabel("Choose Notes folders")
+            }
+            rowDivider
+            settingRow("Modified after", icon: "calendar",
+                       detail: model.filterByDate ? "Uses the note’s last edit date" : "Any date") {
+                HStack(spacing: 10) {
+                    if model.filterByDate {
+                        DatePicker("Modification cutoff", selection: $model.modifiedAfter,
+                                   displayedComponents: .date)
+                            .labelsHidden()
+                    }
+                    Toggle("Filter by modification date", isOn: $model.filterByDate)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+            }
+            rowDivider
+            settingRow("Format", icon: "doc.text", detail: formatDetail) {
+                Picker("Export format", selection: $mode) {
+                    ForEach(ExportMode.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            rowDivider
+            settingRow("Note Format", icon: "text.alignleft", detail: "How each note is saved") {
+                Picker("Note format", selection: $noteOutput) {
+                    ForEach(NoteOutput.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            if mode == .standard {
+                rowDivider
+                customFormats
+            }
+        }
+        .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.primary.opacity(0.07))
+                .allowsHitTesting(false)
+        }
+
+        advancedOptions
+    }
+
+    @ViewBuilder
+    private var syncOptions: some View {
+        Text("Sync Apple Notes with Markdown")
+            .font(.system(size: 23, weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
+
+        VStack(spacing: 0) {
+            settingRow("Markdown Folder", icon: "folder", detail: destinationDetail) {
+                Button(syncDestination.isEmpty ? "Choose…" : "Change…", action: chooseFolder)
+                    .accessibilityLabel("Choose Markdown folder")
+            }
+            rowDivider
+            settingRow("Apple Notes", icon: "note.text", detail: folderDetail) {
+                Button("Choose…") { model.chooseFolders(syncFolderIDs) }
+                    .accessibilityLabel("Choose Notes folders for sync")
+            }
+            rowDivider
+            settingRow("Import New Markdown", icon: "plus.square",
+                       detail: "Create Apple Notes from new files in the Markdown folder") {
+                Toggle("Import new Markdown", isOn: $syncCreateNew)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            rowDivider
+            settingRow("Conflicts", icon: "arrow.triangle.branch",
+                       detail: "When a note changed in both places") {
+                Picker("Conflict handling", selection: $model.syncConflict) {
+                    ForEach(SyncConflict.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+            }
+        }
+        .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.primary.opacity(0.07))
+                .allowsHitTesting(false)
+        }
+
+        Text("Sync runs on demand. Locked notes and notes with attachments are skipped. Missing items are kept on the other side.")
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+        if !model.syncIssues.isEmpty {
+            DisclosureGroup("Sync details (\(model.syncIssues.count))") {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(model.syncIssues.indices, id: \.self) { index in
+                        Text(model.syncIssues[index])
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
         }
     }
 
     private var destinationDetail: String {
         if model.destinationError != nil { return "Destination needs attention" }
-        return destination.isEmpty ? "Choose a destination folder" : (destination as NSString).abbreviatingWithTildeInPath
+        let path = workflow == .sync ? syncDestination : destination
+        return path.isEmpty ? "Choose a destination folder" : (path as NSString).abbreviatingWithTildeInPath
     }
 
     private var folderDetail: String {
-        let selected = folderIDs.split(separator: ",")
+        let selected = (workflow == .sync ? syncFolderIDs : folderIDs).split(separator: ",")
         if selected.isEmpty { return "All folders" }
         if selected.count == 1, let id = selected.first, let folder = model.notesFolders.first(where: { $0.id == id }) {
             return "\(folder.account) / \(folder.path)"
@@ -231,7 +324,7 @@ struct ExportView: View {
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                if model.running || (model.error != nil && model.destinationError == nil) || model.output != nil || model.status == "Export cancelled" {
+                if model.running || model.finished {
                     Text(model.status).fontWeight(.medium)
                 }
                 if let error = model.destinationError ?? model.error {
@@ -246,7 +339,10 @@ struct ExportView: View {
                     }
                 } else if let warning = model.warning {
                     Text(warning).font(.system(size: 12)).foregroundStyle(.secondary)
-                } else if !validLimit {
+                } else if let summary = model.syncSummary {
+                    Text(summary).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if workflow == .export, !validLimit {
                     Text("Enter a positive number of notes for the sample.")
                         .font(.system(size: 12))
                         .foregroundStyle(.red)
@@ -254,17 +350,25 @@ struct ExportView: View {
             }
             Spacer(minLength: 10)
             if model.running {
-                Button("Cancel Export", action: model.cancel)
+                Button(workflow == .sync ? "Cancel Sync" : "Cancel Export", action: model.cancel)
                     .keyboardShortcut(.cancelAction)
                     .disabled(model.cancelling)
             } else {
                 if let output = model.output {
                     Button("Show in Finder") { NSWorkspace.shared.open(output) }
                 }
-                Button("Export Notes", action: start)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(destination.isEmpty || model.destinationError != nil || !validLimit)
+                if workflow == .sync {
+                    Button("Preview") { startSync(dryRun: true) }
+                        .disabled(syncDestination.isEmpty)
+                    Button("Sync Now") { startSync(dryRun: false) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(syncDestination.isEmpty)
+                } else {
+                    Button("Export Notes", action: start)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(destination.isEmpty || model.destinationError != nil || !validLimit)
+                }
             }
         }
         .frame(minHeight: 25)
@@ -274,19 +378,31 @@ struct ExportView: View {
 
     private func chooseFolder() {
         let panel = NSOpenPanel()
-        panel.title = "Choose Destination Folder"
+        let syncing = workflow == .sync
+        let path = syncing ? syncDestination : destination
+        panel.title = syncing ? "Choose Markdown Folder" : "Choose Destination Folder"
         panel.prompt = "Choose"
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        if !destination.isEmpty { panel.directoryURL = URL(fileURLWithPath: destination, isDirectory: true) }
+        if !path.isEmpty { panel.directoryURL = URL(fileURLWithPath: path, isDirectory: true) }
         panel.begin { response in
             if response == .OK, let folder = panel.url {
-                destination = folder.path
-                model.checkDestination(folder)
+                model.clearResult()
+                if syncing { syncDestination = folder.path }
+                else { destination = folder.path }
+                model.checkDestination(folder, writing: !syncing)
             }
         }
+    }
+
+    private func startSync(dryRun: Bool) {
+        model.startSync(DestinationSyncSettings(
+            destination: URL(fileURLWithPath: syncDestination, isDirectory: true),
+            folderIDs: syncFolderIDs, createNew: syncCreateNew, conflict: model.syncConflict, dryRun: dryRun
+        ))
+        if !dryRun { model.syncConflict = .abort }
     }
 
     private func start() {

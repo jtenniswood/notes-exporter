@@ -75,3 +75,40 @@ struct ExportSettings {
         mode == .standard ? destination : destination.appendingPathComponent(noteOutput.rawValue, isDirectory: true)
     }
 }
+
+enum NotesWorkflow: String, CaseIterable, Identifiable {
+    case export = "Export"
+    case sync = "Sync"
+
+    var id: Self { self }
+}
+
+enum SyncConflict: String, CaseIterable, Identifiable {
+    case abort, local, remote
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .abort: "Keep Both for Review"
+        case .local: "Use Markdown"
+        case .remote: "Use Apple Notes"
+        }
+    }
+}
+
+struct DestinationSyncSettings {
+    var destination: URL
+    var folderIDs: String
+    var createNew: Bool
+    var conflict: SyncConflict
+    var dryRun: Bool
+
+    var arguments: [String] {
+        var args = ["--sync-destination", destination.path, "--json-log"]
+        if !folderIDs.isEmpty { args += ["--filter-folder-ids", folderIDs] }
+        if createNew { args.append("--create-new") }
+        if conflict != .abort { args += ["--conflict", conflict.rawValue] }
+        if dryRun { args.append("--sync-dry-run") }
+        return args
+    }
+}

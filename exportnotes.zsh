@@ -1,7 +1,7 @@
 #!/bin/zsh
 # exportnotes.zsh - export Apple Notes to HTML, text, Markdown, PDF and Word.
 #
-# Reading Apple Notes is read-only. Only --sync / --sync-only write to Notes.
+# Writing to Apple Notes requires --sync, --sync-only, or --sync-destination.
 #
 # Exit codes (stable, see INTEGRATION.md):
 #   0  success
@@ -165,6 +165,7 @@ Automation
 Sync back to Apple Notes (writes to Notes)
   -S, --sync                     Sync edited Markdown back after exporting
       --sync-only                Only sync, no export
+      --sync-destination DIR     Sync Apple Notes and a Markdown directory
       --sync-dry-run             Show what would be synced
       --create-new               Create notes from new Markdown files
       --conflict STRATEGY        abort, local or remote
@@ -233,6 +234,7 @@ while [[ $# -gt 0 ]]; do
         --remove-venv)            bool_opt NOTES_EXPORT_REMOVE_VENV "$2" ;;
         --sync|-S)                bool_opt NOTES_EXPORT_SYNC "$2" ;;
         --sync-only)              bool_opt NOTES_EXPORT_SYNC_ONLY "$2" ;;
+        --sync-destination)       value_opt NOTES_EXPORT_SYNC_DESTINATION "$1" "$2" ;;
         --sync-dry-run)           bool_opt NOTES_EXPORT_SYNC_DRY_RUN "$2" ;;
         --create-new)             bool_opt NOTES_EXPORT_CREATE_NEW "$2" ;;
         --conflict)               value_opt NOTES_EXPORT_CONFLICT_STRATEGY "$1" "$2" ;;
@@ -385,6 +387,67 @@ if [[ "$QUERY_MODE" == "true" ]]; then
     exit $?
 fi
 
+check_notes_permission() {
+    # Permission check that never prompts (NOTES_EXPORT_SKIP_PERMISSION_CHECK=true skips it)
+    if [[ "$NOTES_EXPORT_SKIP_PERMISSION_CHECK" != "true" ]]; then
+        PERMISSION="$("$PYTHON" "$SCRIPT_DIR/notes_permission.py" 2>/dev/null)"
+        if [[ "$PERMISSION" == "not-running" ]]; then
+            open -g -j -a Notes 2>/dev/null
+            for _ in {1..20}; do
+                sleep 0.5
+                PERMISSION="$("$PYTHON" "$SCRIPT_DIR/notes_permission.py" 2>/dev/null)"
+                [[ "$PERMISSION" != "not-running" ]] && break
+            done
+        fi
+        emit_event permission state="$PERMISSION"
+        case "$PERMISSION" in
+            denied)
+                emit_event result status=failed exit_code:=$EXIT_PERMISSION run_id="$RUN_ID" \
+                    message="Notes automation is turned off for this app: System Settings > Privacy & Security > Automation"
+                echo "Error: this app may not control Notes. Allow it in System Settings > Privacy & Security > Automation." >&2
+                exit $EXIT_PERMISSION ;;
+            prompt)
+                if [[ "$NOTES_EXPORT_NON_INTERACTIVE" == "true" ]]; then
+                    emit_event result status=failed exit_code:=$EXIT_PERMISSION run_id="$RUN_ID" \
+                        message="macOS would ask for permission to control Notes; run once interactively and allow it"
+                    echo "Error: macOS would ask for permission to control Notes (non-interactive run)." >&2
+                    echo "Run once from a terminal while someone is at the Mac and click Allow." >&2
+                    exit $EXIT_PERMISSION
+                fi
+                echo "macOS will ask for permission to control Notes; click Allow." ;;
+            timeout)
+                # macOS didn't answer: usually a permission dialog waiting on screen
+                if [[ "$NOTES_EXPORT_NON_INTERACTIVE" == "true" ]]; then
+                    emit_event result status=failed exit_code:=$EXIT_PERMISSION run_id="$RUN_ID" \
+                        message="macOS didn't answer whether this app may control Notes; look for a dialog on the Mac"
+                    echo "Error: macOS didn't answer whether this app may control Notes (non-interactive run)." >&2
+                    echo "Look for a permission dialog on the Mac, answer it, then try again." >&2
+                    exit $EXIT_PERMISSION
+                fi
+                echo "macOS didn't answer the permission check; if a dialog is waiting, click Allow." ;;
+        esac
+    fi
+}
+
+# A sync destination has its own baseline and bypasses the export pipeline.
+if [[ -n "$NOTES_EXPORT_SYNC_DESTINATION" ]]; then
+    [[ "$(uname)" == "Darwin" ]] || fail_early $EXIT_USAGE "syncing Apple Notes needs macOS"
+    check_notes_permission
+    args=("$NOTES_EXPORT_SYNC_DESTINATION")
+    [[ "$NOTES_EXPORT_SYNC_DRY_RUN" == "true" ]] && args+=(--dry-run)
+    [[ "$NOTES_EXPORT_CREATE_NEW" == "true" ]] && args+=(--create-new)
+    [[ -n "$NOTES_EXPORT_CONFLICT_STRATEGY" ]] && args+=(--conflict "$NOTES_EXPORT_CONFLICT_STRATEGY")
+    [[ -n "$NOTES_EXPORT_FILTER_FOLDERS" ]] && args+=(--filter-folders "$NOTES_EXPORT_FILTER_FOLDERS")
+    [[ -n "$NOTES_EXPORT_FILTER_ACCOUNTS" ]] && args+=(--filter-accounts "$NOTES_EXPORT_FILTER_ACCOUNTS")
+    [[ -n "$NOTES_EXPORT_FILTER_FOLDER_IDS" ]] && args+=(--filter-folder-ids "$NOTES_EXPORT_FILTER_FOLDER_IDS")
+    if [[ "$JSON_MODE" == "true" ]]; then
+        "$PYTHON" "$SCRIPT_DIR/sync_destination.py" "${args[@]}" --json-log - >&3
+    else
+        "$PYTHON" "$SCRIPT_DIR/sync_destination.py" "${args[@]}"
+    fi
+    exit $?
+fi
+
 # ---- Lock: one export per root directory ----
 mkdir -p "$NOTES_EXPORT_ROOT_DIR" || fail_early $EXIT_USAGE "cannot create $NOTES_EXPORT_ROOT_DIR"
 NOTES_EXPORT_ROOT_DIR="${NOTES_EXPORT_ROOT_DIR:A}"
@@ -505,45 +568,7 @@ typeset -A STATS
 if [[ "${NOTES_EXPORT_EXTRACT_DATA}" == "true" ]]; then
     [[ "$(uname)" == "Darwin" ]] || fail_early $EXIT_USAGE "reading Apple Notes needs macOS"
 
-    # Permission check that never prompts (NOTES_EXPORT_SKIP_PERMISSION_CHECK=true skips it)
-    if [[ "$NOTES_EXPORT_SKIP_PERMISSION_CHECK" != "true" ]]; then
-        PERMISSION="$("$PYTHON" "$SCRIPT_DIR/notes_permission.py" 2>/dev/null)"
-        if [[ "$PERMISSION" == "not-running" ]]; then
-            open -g -j -a Notes 2>/dev/null
-            for _ in {1..20}; do
-                sleep 0.5
-                PERMISSION="$("$PYTHON" "$SCRIPT_DIR/notes_permission.py" 2>/dev/null)"
-                [[ "$PERMISSION" != "not-running" ]] && break
-            done
-        fi
-        emit_event permission state="$PERMISSION"
-        case "$PERMISSION" in
-            denied)
-                emit_event result status=failed exit_code:=$EXIT_PERMISSION run_id="$RUN_ID" \
-                    message="Notes automation is turned off for this app: System Settings > Privacy & Security > Automation"
-                echo "Error: this app may not control Notes. Allow it in System Settings > Privacy & Security > Automation." >&2
-                exit $EXIT_PERMISSION ;;
-            prompt)
-                if [[ "$NOTES_EXPORT_NON_INTERACTIVE" == "true" ]]; then
-                    emit_event result status=failed exit_code:=$EXIT_PERMISSION run_id="$RUN_ID" \
-                        message="macOS would ask for permission to control Notes; run once interactively and allow it"
-                    echo "Error: macOS would ask for permission to control Notes (non-interactive run)." >&2
-                    echo "Run the export once from a terminal while someone is at the Mac and click Allow." >&2
-                    exit $EXIT_PERMISSION
-                fi
-                echo "macOS will ask for permission to control Notes; click Allow." ;;
-            timeout)
-                # macOS didn't answer: usually a permission dialog waiting on screen
-                if [[ "$NOTES_EXPORT_NON_INTERACTIVE" == "true" ]]; then
-                    emit_event result status=failed exit_code:=$EXIT_PERMISSION run_id="$RUN_ID" \
-                        message="macOS didn't answer whether this app may control Notes; look for a dialog on the Mac"
-                    echo "Error: macOS didn't answer whether this app may control Notes (non-interactive run)." >&2
-                    echo "Look for a permission dialog on the Mac, answer it, then run the export again." >&2
-                    exit $EXIT_PERMISSION
-                fi
-                echo "macOS didn't answer the permission check; if a dialog is waiting, click Allow." ;;
-        esac
-    fi
+    check_notes_permission
 
     echo "Extracting note data..."
     emit_event stage stage=export status=started
