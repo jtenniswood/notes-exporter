@@ -64,7 +64,7 @@ private final class AIExportSettingsModel: ObservableObject {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             let profile = ExportProfile(destination: settings.destination.path, options: settings.options,
-                                        snapshotFormat: settings.mode == .standard ? nil : settings.noteOutput.rawValue,
+                                        snapshotFormat: settings.noteOutput.rawValue,
                                         noteLimit: settings.noteLimit)
             try JSONEncoder().encode(profile).write(to: self.profile, options: .atomic)
             enabled = true

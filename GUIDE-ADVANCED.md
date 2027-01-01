@@ -494,12 +494,10 @@ The `--conda-env` flag still works but maps to `--venv-dir` with a deprecation w
 The destination receives an `md/` folder with Markdown and relative attachment
 links. Use `--note-output html` or `--note-output text` to choose one note-body
 format and publish it in `html/` or `text/`. Add `--note-folders` to keep each
-note and its attachments together. The Mac app calls this mode **All Formats**.
-It copies the files attached to your notes and uses the **Note Format** picker
-for the note body.
-The exporter builds HTML and tracking data in a temporary working folder and
-publishes the Markdown tree after a successful run. Each snapshot needs a
-destination without an existing `md/` folder.
+note and its attachments together. Use `--note-output pdf` to publish only the
+PDF documents in `pdf/`, with the note images embedded by Google Chrome.
+The exporter uses a temporary working folder and publishes the chosen format
+after a successful run. The output folder for that format must be available.
 
 The snapshot copies original PDFs and other media files that Apple Notes has
 downloaded to this Mac, including original pictures when present. It also

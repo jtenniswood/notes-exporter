@@ -4,14 +4,10 @@ import SwiftUI
 struct ExportView: View {
     @ObservedObject var model: ExportModel
     @AppStorage("destination") private var destination = ""
-    @AppStorage("mode") private var mode: ExportMode = .allFormats
     @AppStorage("nestedFolders") private var nestedFolders = true
     @AppStorage("noteFolders") private var noteFolders = true
     @AppStorage("noteOutput") private var noteOutput: NoteOutput = .markdown
-    @AppStorage("pdf") private var pdf = false
-    @AppStorage("word") private var word = false
-    @AppStorage("epub") private var epub = false
-    @AppStorage("pdfAttachments") private var customOriginalAttachments = true
+    @AppStorage("pdfAttachments") private var copyOriginalAttachments = true
     @AppStorage("selectedFolderIDs") private var folderIDs = ""
     @AppStorage("sampleEnabled") private var sampleEnabled = false
     @AppStorage("sampleCount") private var sampleCount = "10"
@@ -109,24 +105,22 @@ struct ExportView: View {
                 }
             }
             rowDivider
-            settingRow("Format", icon: "doc.text", detail: formatDetail) {
-                Picker("Export format", selection: $mode) {
-                    ForEach(ExportMode.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-            rowDivider
-            settingRow("Note Format", icon: "text.alignleft", detail: "How each note is saved") {
-                Picker("Note format", selection: $noteOutput) {
+            settingRow("Format", icon: "doc.text", detail: noteOutput.detail) {
+                Picker("Export format", selection: $noteOutput) {
                     ForEach(NoteOutput.allCases) { Text($0.title).tag($0) }
                 }
                 .labelsHidden()
                 .fixedSize()
             }
-            if mode == .standard {
+            if noteOutput == .markdown {
                 rowDivider
-                customFormats
+                settingRow("Attachments", icon: "paperclip",
+                           detail: "Also saves original files, including attached PDFs") {
+                    Toggle("Attachments", isOn: $copyOriginalAttachments)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
             }
         }
         .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
@@ -214,14 +208,6 @@ struct ExportView: View {
         return selected.count == 1 ? "1 folder selected" : "\(selected.count) folders selected"
     }
 
-    private var formatDetail: String {
-        switch mode {
-        case .allFormats: "Notes and the files attached to them"
-        case .notesAndPictures: "Notes with inline pictures"
-        case .standard: "Choose additional files to create"
-        }
-    }
-
     private func settingRow<Action: View>(_ title: String, icon: String, detail: String,
                                          @ViewBuilder action: () -> Action) -> some View {
         HStack(spacing: 12) {
@@ -251,41 +237,15 @@ struct ExportView: View {
         Divider().padding(.leading, 46)
     }
 
-    private var customFormats: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("PDF Copies of Notes", isOn: $pdf)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Word Documents", isOn: $word)
-                    Toggle("EPUB Books", isOn: $epub)
-                }
-            }
-            Toggle(isOn: $customOriginalAttachments) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Copy Original Attachments")
-                    Text("Includes original images and PDFs")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .disabled(noteOutput != .markdown)
-        }
-        .toggleStyle(.checkbox)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .padding(.leading, 32)
-    }
-
     private var advancedOptions: some View {
         DisclosureGroup {
             VStack(spacing: 0) {
                 advancedRow("Mirror folder structure", isOn: $nestedFolders)
                 Divider().padding(.horizontal, 12)
-                advancedRow("One folder per note", isOn: $noteFolders)
-                    .disabled(mode == .standard && noteOutput != .markdown)
-                Divider().padding(.horizontal, 12)
+                if noteOutput == .markdown {
+                    advancedRow("One folder per note", isOn: $noteFolders)
+                    Divider().padding(.horizontal, 12)
+                }
                 advancedRow("Limit to a sample", isOn: $sampleEnabled)
                 if sampleEnabled {
                     HStack {
@@ -411,9 +371,9 @@ struct ExportView: View {
 
     private var exportSettings: ExportSettings {
         ExportSettings(
-            destination: URL(fileURLWithPath: destination, isDirectory: true), mode: mode,
+            destination: URL(fileURLWithPath: destination, isDirectory: true),
             nestedFolders: nestedFolders, noteFolders: noteFolders, noteOutput: noteOutput,
-            pdf: pdf, word: word, epub: epub, customOriginalAttachments: customOriginalAttachments,
+            copyOriginalAttachments: copyOriginalAttachments,
             folderIDs: folderIDs,
             noteLimit: sampleEnabled ? Int(sampleCount) : nil,
             modifiedAfter: model.filterByDate ? model.modifiedAfter : nil

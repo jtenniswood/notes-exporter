@@ -47,24 +47,24 @@ struct ExportSmoke {
             throw CocoaError(.fileWriteUnknown)
         }
         print("Destination check rejected a file and a read-only folder, and left no probe behind.")
-        var settings = ExportSettings(destination: destination, mode: .notesAndPictures,
+        var settings = ExportSettings(destination: destination,
                                    nestedFolders: true, noteFolders: true, noteOutput: .markdown,
-                                   pdf: false, word: false, epub: false, customOriginalAttachments: true,
+                                   copyOriginalAttachments: false,
                                    folderIDs: "x-coredata://TEST/ICFolder/p4", noteLimit: 3)
         precondition(!settings.arguments.contains("--modified-after"))
         settings.modifiedAfter = Calendar(identifier: .gregorian).date(
             from: DateComponents(year: 2026, month: 1, day: 15)
         )
-        var customSettings = settings
-        customSettings.mode = .standard
-        precondition(customSettings.arguments.suffix(2) == ["--modified-after", "2026-01-15"])
-        var allFormats = settings
-        allFormats.mode = .allFormats
-        allFormats.noteOutput = .html
-        allFormats.pdf = true
-        precondition(allFormats.arguments.contains("--allow-missing-originals"))
-        precondition(!allFormats.arguments.contains("--convert-pdf"))
-        precondition(allFormats.outputFolder.lastPathComponent == "html")
+        precondition(settings.arguments.suffix(2) == ["--modified-after", "2026-01-15"])
+        var withOriginals = settings
+        withOriginals.copyOriginalAttachments = true
+        precondition(withOriginals.options.split(separator: "--original-attachments").last?.first == "true")
+        var pdfSettings = withOriginals
+        pdfSettings.noteOutput = .pdf
+        precondition(pdfSettings.options.split(separator: "--note-output").last?.first == "pdf")
+        precondition(pdfSettings.options.split(separator: "--original-attachments").last?.first == "false")
+        precondition(!pdfSettings.options.contains("--note-folders"))
+        precondition(pdfSettings.outputFolder.lastPathComponent == "pdf")
         model.start(settings)
         let deadline = ContinuousClock.now + .seconds(10)
         while model.running && ContinuousClock.now < deadline {

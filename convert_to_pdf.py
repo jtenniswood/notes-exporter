@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 from notes_export_utils import get_tracker, run_for_notes
 
@@ -22,21 +23,24 @@ def find_chrome():
     return shutil.which("google-chrome") or shutil.which("chromium")
 
 
-def convert_note(tracker, chrome, note, suppress_header: bool, no_overwrite: bool):
+def convert_note(tracker, chrome, profile, note, suppress_header: bool, no_overwrite: bool):
     print(f"Converting: {note['filename']} from {note['notebook']}")
     output_file = tracker.get_output_path('pdf', note['notebook'], note['filename'], '.pdf')
     if no_overwrite and output_file.exists():
         print(f"Skipping (no-overwrite): {output_file}")
         return None
-    cmd = [chrome, "--headless"]
+    cmd = [chrome, "--headless", f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check"]
     if suppress_header:
         cmd.append("--no-pdf-header-footer")
-    cmd.extend(["--print-to-pdf=" + str(output_file), str(note['source_file'])])
+    cmd.extend(["--print-to-pdf=" + str(output_file), note['source_file'].as_uri()])
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         print(f"Error converting {note['filename']}: Chrome returned code {result.returncode}")
         if result.stderr:
             print(f"Chrome error: {result.stderr}")
+        return False
+    if not output_file.is_file():
+        print(f"Error: Chrome did not create {output_file}.")
         return False
     print(f"Created: {output_file}")
     tracker.mark_note_exported(note['json_file'], note['note_id'], 'pdf')
@@ -60,8 +64,9 @@ def convert_html_to_pdf() -> int:
     print(f"Processing {len(notes_to_process)} notes for PDF conversion...")
     suppress_header = os.getenv('NOTES_EXPORT_SUPPRESS_CHROME_HEADER_PDF', 'true').lower() == 'true'
     no_overwrite = os.getenv('NOTES_EXPORT_NO_OVERWRITE', 'false').lower() == 'true'
-    return run_for_notes('pdf', notes_to_process,
-                         lambda n: convert_note(tracker, chrome, n, suppress_header, no_overwrite))
+    with tempfile.TemporaryDirectory(prefix="notes-export-chrome-") as profile:
+        return run_for_notes('pdf', notes_to_process,
+                             lambda n: convert_note(tracker, chrome, profile, n, suppress_header, no_overwrite))
 
 
 if __name__ == "__main__":

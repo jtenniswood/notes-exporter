@@ -65,7 +65,7 @@ def run_export(server, settings, env, formats, note_limit, update_all, lock_fd):
         raise ToolError("The saved destination is unavailable. Choose a folder in Notes Exporter.app.")
     snapshot_format = settings.get("snapshotFormat")
     if snapshot_format and formats:
-        raise ToolError("Select Custom Formats in the app and save the AI Export settings to add formats per request.")
+        raise ToolError("Choose Markdown or PDF in Notes Exporter.app and click Update Saved Settings to change the format.")
 
     args = list(settings["options"])
     if note_limit is not None:
@@ -115,7 +115,7 @@ class AppMcp(NotesMcp):
         "spec": {
             "name": "export_notes",
             "description": "Export Apple Notes using the saved Mac app settings and return the output folder and count. "
-                           "Folder and account filters narrow the app's selection. Additional formats require Custom Formats.",
+                           "Folder and account filters narrow the app's selection. The app chooses the snapshot format.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
