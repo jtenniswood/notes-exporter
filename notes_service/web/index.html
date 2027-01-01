@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes Exporter</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Notes Exporter</h1>
+  <span id="who"></span>
+  <button id="logout" class="link" hidden>Sign out</button>
+</header>
+
+<main>
+  <section id="setup" hidden>
+    <h2>First-time setup</h2>
+    <p>Create the first admin account. This page only works on this Mac.</p>
+    <form id="setup-form">
+      <label>Username <input name="username" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="new-password" required></label>
+      <button type="submit">Create admin</button>
+    </form>
+    <p class="error" id="setup-error"></p>
+  </section>
+
+  <section id="login" hidden>
+    <h2>Sign in</h2>
+    <form id="login-form">
+      <label>Username <input name="username" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+    </form>
+    <p class="error" id="login-error"></p><p class="ok" id="login-ok"></p>
+  </section>
+
+  <div id="app" hidden>
+    <nav>
+      <button data-tab="status" class="tab active">Status</button>
+      <button data-tab="approvals" class="tab approve-only">Approvals <span id="approvals-count"></span></button>
+      <button data-tab="settings" class="tab admin-only">Settings</button>
+      <button data-tab="users" class="tab admin-only">Users</button>
+      <button data-tab="keys" class="tab admin-only">API keys</button>
+      <button data-tab="mcp" class="tab admin-only">MCP</button>
+      <button data-tab="account" class="tab">My account</button>
+    </nav>
+
+    <section id="tab-status" class="panel">
+      <div class="card">
+        <dl id="status-list"></dl>
+        <div class="row">
+          <label>Mode <select id="run-mode"><option value="incremental">Changed notes</option><option value="full">Every note</option></select></label>
+          <button id="run-now">Run now</button>
+          <button id="run-cancel" hidden>Cancel run</button>
+        </div>
+        <p class="error" id="run-error"></p>
+        <div class="row" id="permission-row" hidden>
+          <button id="ask-permission">Ask macOS for access to Notes</button>
+          <span id="permission-note"></span>
+        </div>
+        <div class="row" id="update-row" hidden>
+          <button id="update-now" hidden>Update</button>
+          <button id="restart-now" hidden>Restart</button>
+          <button id="update-check">Check for updates</button>
+          <span id="update-note"></span>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Run log <span id="log-run"></span></h3>
+        <div id="progress"></div>
+        <pre id="events"></pre>
+      </div>
+      <div class="card">
+        <h3>Recent runs</h3>
+        <table id="runs"><thead><tr><th>Started</th><th>Status</th><th>Trigger</th><th>Notes</th><th>Changed</th><th>Message</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section id="tab-approvals" class="panel" hidden>
+      <div class="card">
+        <h3>Writes held for approval</h3>
+        <p class="muted">Clients' changes to Apple Notes that tripped one of the protection rules. Approving one makes it the usual way (a backup first, and only if the note hasn't changed since); rejecting drops it.</p>
+        <div class="row">
+          <button id="approve-selected">Approve selected</button>
+          <button id="reject-selected">Reject selected</button>
+          <button id="approve-all">Approve all</button>
+          <span id="approvals-note"></span>
+        </div>
+        <p class="error" id="approvals-error"></p>
+        <table id="approvals"><thead><tr><th><input type="checkbox" id="approvals-all"></th><th>Asked</th><th>What</th><th>Note</th><th>Client</th><th>Why held</th><th>Status</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="card" id="approval-detail" hidden>
+        <h3 id="approval-title"></h3>
+        <div class="row"><button id="approval-approve">Approve</button><button id="approval-reject">Reject</button></div>
+        <div class="split">
+          <div><h4>Now</h4><pre id="approval-before"></pre></div>
+          <div><h4>Requested</h4><pre id="approval-after"></pre></div>
+        </div>
+        <h4>Difference</h4>
+        <pre id="approval-diff"></pre>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="panel" hidden>
+      <form id="settings-form" class="card">
+        <label>Export folder <input name="export_root" required></label>
+        <div class="row"><button type="button" id="open-folder" class="tab">Show in Finder</button>
+          <span id="open-folder-msg" class="muted"></span></div>
+        <fieldset id="formats"><legend>Formats</legend></fieldset>
+        <fieldset><legend>EPUB books per folder</legend>
+          <label>Books <select name="epub_books"><option value="none">none</option><option value="folder">one per folder</option></select></label>
+          <label>Chapter order <select name="epub_book_order"><option value="modified">modified, newest first</option><option value="created">created, newest first</option><option value="title">title</option></select></label>
+          <label>Subfolders <select name="epub_book_subfolders"><option value="separate">their own books</option><option value="nested">parts of the top folder's book</option></select></label>
+        </fieldset>
+        <label class="check"><input type="checkbox" name="folder_hierarchy"> Nested folders (folder hierarchy)</label>
+        <label>Exclude folders (one per line) <textarea name="exclude_folders" rows="2"></textarea></label>
+        <label class="check"><input type="checkbox" name="prune_deleted"> Remove files of notes deleted in Notes</label>
+        <label class="check"><input type="checkbox" name="html_wrap"> Full HTML pages with titles</label>
+        <label class="check"><input type="checkbox" name="tags"> Read #tags from the Notes database (needs Full Disk Access)</label>
+        <label class="check"><input type="checkbox" name="tags_in_content"> Write a Tags line into notes</label>
+        <label class="check"><input type="checkbox" name="allow_writes"> Allow clients to write notes (change and create notes in Apple Notes — keys with the write scope, such as FunHoard's editor)</label>
+        <fieldset id="write-fences"><legend>Protecting Notes from clients' writes</legend>
+          <label>Back up a note before changing it, into the folder <input name="write_backup_folder"></label>
+          <label class="check"><input type="checkbox" name="write_backup_required"> Clients may not skip the backup</label>
+          <label class="check"><input type="checkbox" name="write_backup_export"> Export the backup folder too</label>
+          <label>At most changes an hour (0 = no limit) <input name="write_max_changes_per_hour" type="number" min="0"></label>
+          <label>At most changes a day (0 = no limit) <input name="write_max_changes_per_day" type="number" min="0"></label>
+          <p class="muted">Hold for approval (0 turns a rule off):</p>
+          <label>More than this many writes from one client <input name="write_hold_batch_over" type="number" min="0"></label>
+          <label>… within seconds <input name="write_hold_batch_seconds" type="number" min="1"></label>
+          <label>More than this many changes <input name="write_hold_count_over" type="number" min="0"></label>
+          <label>… within hours <input name="write_hold_window_hours" type="number" min="1"></label>
+          <label>A change of more than this % of a note <input name="write_hold_change_percent" type="number" min="0" max="100"></label>
+          <label>… longer than this many lines <input name="write_hold_min_lines" type="number" min="0"></label>
+          <label>Drop held writes after days (0 = keep) <input name="write_hold_max_age_days" type="number" min="0"></label>
+        </fieldset>
+        <label>Convert images to <select name="image_format"><option value="">(keep)</option><option>jpeg</option><option>png</option><option>heic</option><option>tiff</option><option>webp</option></select></label>
+        <fieldset><legend>Schedule</legend>
+          <label class="check"><input type="checkbox" name="schedule_enabled"> Export automatically</label>
+          <label>Kind <select name="schedule_kind"><option value="daily">Daily at</option><option value="interval">Every N minutes</option></select></label>
+          <label>Daily at (HH:MM) <input name="daily_at" placeholder="00:13"></label>
+          <label>Every (minutes) <input name="interval_minutes" type="number" min="1"></label>
+        </fieldset>
+        <button type="submit">Save</button>
+        <p class="error" id="settings-error"></p><p class="ok" id="settings-ok"></p>
+      </form>
+    </section>
+
+    <section id="tab-users" class="panel" hidden>
+      <div class="card">
+        <table id="users"><thead><tr><th>User</th><th>Role</th><th>Created</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+      <form id="user-form" class="card">
+        <h3>Add a user</h3>
+        <label>Username <input name="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" required></label>
+        <label>Role <select name="role"><option value="reader">reader (read + run)</option><option value="admin">admin</option></select></label>
+        <button type="submit">Add</button>
+        <p class="error" id="user-error"></p>
+      </form>
+    </section>
+
+    <section id="tab-keys" class="panel" hidden>
+      <div class="card" id="new-key" hidden>
+        <h3>New key — copy it now, it is not shown again</h3>
+        <div class="row"><code id="new-key-value"></code><button id="copy-key">Copy</button></div>
+      </div>
+      <div class="card">
+        <table id="keys"><thead><tr><th>Name</th><th>Key</th><th>Scopes</th><th>Owner</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+      <form id="key-form" class="card">
+        <h3>Create an API key</h3>
+        <label>Name <input name="name" placeholder="FunHoard" required></label>
+        <fieldset><legend>Scopes</legend>
+          <label class="check"><input type="checkbox" name="scope" value="read" checked> read</label>
+          <label class="check"><input type="checkbox" name="scope" value="run"> run</label>
+          <label class="check"><input type="checkbox" name="scope" value="settings"> settings</label>
+          <label class="check"><input type="checkbox" name="scope" value="write"> write (change notes in Apple Notes)</label>
+          <label class="check"><input type="checkbox" name="scope" value="approve"> approve (approve or reject held writes)</label>
+          <label class="check"><input type="checkbox" name="scope" value="admin"> admin</label>
+        </fieldset>
+        <label>Expires (optional) <input name="expires_at" type="date"></label>
+        <button type="submit">Create</button>
+        <p class="error" id="key-error"></p>
+      </form>
+    </section>
+
+    <section id="tab-mcp" class="panel" hidden>
+      <div class="card">
+        <h3>AI assistants (MCP)</h3>
+        <p class="muted">Lets Claude Code, Claude Desktop or another MCP client search and read your exported notes and start exports — and, only if you allow it, change notes — through this service, with an API key of its own.</p>
+        <dl id="mcp-state"></dl>
+      </div>
+      <form id="mcp-form" class="card">
+        <h3>Make the MCP key</h3>
+        <fieldset><legend>What the assistant may do</legend>
+          <label class="check"><input type="checkbox" checked disabled> read — search and read notes, see runs</label>
+          <label class="check"><input type="checkbox" name="scope" value="run" checked> run — start and cancel exports</label>
+          <label class="check"><input type="checkbox" name="scope" value="write"> write — change and create notes in Apple Notes (also needs “Allow clients to write notes” in Settings)</label>
+        </fieldset>
+        <fieldset><legend>Where the assistant runs</legend>
+          <label class="check"><input type="radio" name="keep" value="env_file" checked> On this Mac — keep the key in the MCP key file (it is never shown)</label>
+          <label class="check"><input type="radio" name="keep" value="show"> On another computer — show the key once, to copy there</label>
+        </fieldset>
+        <label>Key name <input name="name" value="MCP" required></label>
+        <label class="check"><input type="checkbox" name="read_only"> Connect it read-only (only the reading tools, whatever the key may do)</label>
+        <button type="submit">Make key</button>
+        <p class="muted">Making the key again replaces the one in the key file (the old one is revoked), so clients on this Mac keep working.</p>
+        <p class="error" id="mcp-error"></p><p class="ok" id="mcp-ok"></p>
+      </form>
+      <div class="card" id="mcp-new-key" hidden>
+        <h3>The key — copy it now, it is not shown again</h3>
+        <div class="row"><code id="mcp-key-value"></code><button type="button" data-copy="#mcp-key-value">Copy</button></div>
+        <p>On the other computer, in a copy of notes-exporter, run this and paste the key when it waits:</p>
+        <div class="row"><code id="mcp-remote-cmd"></code><button type="button" data-copy="#mcp-remote-cmd">Copy</button></div>
+        <p class="muted">The service only answers this Mac unless it is started with --allow-remote behind an HTTPS proxy (SERVICE-API.md).</p>
+      </div>
+      <div class="card">
+        <h3>Connect a client on this Mac</h3>
+        <p>Claude Code — run in Terminal:</p>
+        <div class="row"><code id="mcp-claude-code"></code><button type="button" data-copy="#mcp-claude-code">Copy</button></div>
+        <p>Claude Desktop or any other MCP client — add to its configuration (Claude Desktop: <code>~/Library/Application Support/Claude/claude_desktop_config.json</code>, then reopen it):</p>
+        <pre id="mcp-json" class="snippet"></pre>
+        <div class="row"><button type="button" data-copy="#mcp-json">Copy</button></div>
+        <p class="muted">Or do it all from Terminal: <code id="mcp-setup-cmd"></code> makes the key and registers the server with Claude Code and Claude Desktop.</p>
+      </div>
+    </section>
+
+    <section id="tab-account" class="panel" hidden>
+      <form id="password-form" class="card">
+        <h3>Change my password</h3>
+        <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+        <label>New password <input name="new1" type="password" autocomplete="new-password" required></label>
+        <label>New password again <input name="new2" type="password" autocomplete="new-password" required></label>
+        <button type="submit">Change password</button>
+        <p class="muted">Changing it signs you out everywhere; sign in again with the new one. If you keep it in the Keychain (Passwords app, “notes-exporter”), update it there too.</p>
+        <p class="error" id="password-error"></p>
+      </form>
+    </section>
+  </div>
+</main>
+</body>
+</html>

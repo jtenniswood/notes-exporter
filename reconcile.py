@@ -8,9 +8,9 @@ Compares:
 - Qdrant vector database (if available)
 
 Usage:
-    python reconcile.py              # Full reconciliation report
-    python reconcile.py --notebooks  # Break down by notebook
-    python reconcile.py --fix        # Show suggestions for fixing mismatches
+    python3 reconcile.py              # Full reconciliation report
+    python3 reconcile.py --notebooks  # Break down by notebook
+    python3 reconcile.py --fix        # Show suggestions for fixing mismatches
 """
 
 import argparse
@@ -76,8 +76,8 @@ def count_tracking_json(tracker) -> dict:
     """Count notes in tracking JSON files. Returns {notebook: {total, active, deleted}}."""
     counts = {}
     for json_file in tracker.get_all_data_files():
-        notebook = json_file.stem
         data = tracker.load_notebook_data(json_file)
+        notebook = tracker.tracker_subdir(json_file, data)
         active = sum(1 for info in data.values() if 'deletedDate' not in info)
         deleted = sum(1 for info in data.values() if 'deletedDate' in info)
         has_full_id = sum(1 for info in data.values()
@@ -101,6 +101,7 @@ def count_disk_files(tracker) -> dict:
         "md": ".md",
         "pdf": ".pdf",
         "docx": ".docx",
+        "epub": ".epub",
     }
     uses_subdirs = tracker._uses_subdirs()
 
@@ -113,12 +114,16 @@ def count_disk_files(tracker) -> dict:
             continue
 
         if uses_subdirs:
-            for subdir in sorted(fmt_dir.iterdir()):
-                if subdir.is_dir():
-                    file_count = len(list(subdir.glob(f"*{ext}")))
-                    if file_count > 0:
-                        counts[subdir.name][fmt_name] = file_count
-                        totals[fmt_name] += file_count
+            # Subdirectories may be nested (&folderpath); key by relative path
+            per_dir = defaultdict(int)
+            for f in fmt_dir.rglob(f"*{ext}"):
+                rel_parent = f.parent.relative_to(fmt_dir)
+                if rel_parent.parts and "attachments" not in rel_parent.parts \
+                        and not f.name.endswith(".conflict.md"):
+                    per_dir[rel_parent.as_posix()] += 1
+            for name, file_count in sorted(per_dir.items()):
+                counts[name][fmt_name] = file_count
+                totals[fmt_name] += file_count
         else:
             file_count = len(list(fmt_dir.glob(f"*{ext}")))
             counts["(flat)"][fmt_name] = file_count
@@ -176,9 +181,9 @@ def get_tracked_notes(tracker) -> dict:
     """Get all tracked notes keyed by notebook. Returns {notebook: {note_id: info}}."""
     result = {}
     for json_file in tracker.get_all_data_files():
-        notebook = json_file.stem
         data = tracker.load_notebook_data(json_file)
-        result[notebook] = data
+        notebook = tracker.tracker_subdir(json_file, data)
+        result.setdefault(notebook, {}).update(data)
     return result
 
 
@@ -187,7 +192,7 @@ def get_disk_filenames(tracker) -> dict:
     root = Path(tracker.root_directory)
     formats = {
         "raw": ".html", "html": ".html", "text": ".txt",
-        "md": ".md", "pdf": ".pdf", "docx": ".docx",
+        "md": ".md", "pdf": ".pdf", "docx": ".docx", "epub": ".epub",
     }
     uses_subdirs = tracker._uses_subdirs()
     result = defaultdict(lambda: defaultdict(set))
@@ -197,10 +202,10 @@ def get_disk_filenames(tracker) -> dict:
         if not fmt_dir.exists():
             continue
         if uses_subdirs:
-            for subdir in fmt_dir.iterdir():
-                if subdir.is_dir():
-                    for f in subdir.glob(f"*{ext}"):
-                        result[subdir.name][fmt_name].add(f.stem)
+            for f in fmt_dir.rglob(f"*{ext}"):
+                rel_parent = f.parent.relative_to(fmt_dir)
+                if rel_parent.parts and "attachments" not in rel_parent.parts:
+                    result[rel_parent.as_posix()][fmt_name].add(f.stem)
         else:
             for f in fmt_dir.glob(f"*{ext}"):
                 result["(flat)"][fmt_name].add(f.stem)
@@ -306,7 +311,7 @@ def find_specific_discrepancies(tracker, disk_files, tracked_notes, qdrant_ids) 
             fn = info.get("filename", "")
             if fn and notebook in disk_files:
                 still_on_disk = []
-                for fmt in ["raw", "md", "html", "pdf", "docx"]:
+                for fmt in ["raw", "md", "html", "pdf", "docx", "epub"]:
                     if fn in disk_files[notebook].get(fmt, set()):
                         still_on_disk.append(fmt)
                 if still_on_disk:
@@ -379,7 +384,7 @@ def run_reconciliation(show_notebooks: bool = False, show_fix: bool = False,
     totals = disk_counts.get("_totals", {})
     disk_counts_for_details = {k: v for k, v in disk_counts.items() if k != "_totals"}
     fmt.emit("count", source="disk", **{k: v for k, v in totals.items()})
-    for fmt_name in ["raw", "html", "text", "md", "pdf", "docx"]:
+    for fmt_name in ["raw", "html", "text", "md", "pdf", "docx", "epub"]:
         count = totals.get(fmt_name, 0)
         if count > 0:
             print(f"  {fmt_name}/: {count} files")
@@ -454,10 +459,10 @@ def run_reconciliation(show_notebooks: bool = False, show_fix: bool = False,
             diff = json_active_total - qdrant["unique_notes"]
             if diff > 0:
                 issues.append(f"Qdrant is missing {diff} notes. "
-                              "Run: python qdrant_integration.py sync")
+                              "Run: python3 qdrant_integration.py sync")
             else:
                 issues.append(f"Qdrant has {-diff} more notes than tracking JSON. "
-                              "Run: python qdrant_integration.py sync (will clean up)")
+                              "Run: python3 qdrant_integration.py sync (will clean up)")
 
     if not issues:
         fmt.emit("summary", command="reconcile", discrepancies=0)
@@ -485,7 +490,7 @@ def run_reconciliation(show_notebooks: bool = False, show_fix: bool = False,
     if show_fix and issues:
         print("\n--- Suggested Fix ---")
         print("  1. exportnotes.zsh --update-all --convert-markdown")
-        print("  2. python qdrant_integration.py sync --force")
+        print("  2. python3 qdrant_integration.py sync --force")
 
     print("\n" + "=" * 60)
     fmt.close()

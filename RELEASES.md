@@ -1,5 +1,11 @@
 # Releases <!-- omit from toc -->
 
+- [27 November 2026 - Release 1.7.1 - What Became of a Held Change](#27-november-2026---release-171---what-became-of-a-held-change)
+- [27 November 2026 - Release 1.7.0 - AI Assistants \& Safer Writing](#27-november-2026---release-170---ai-assistants--safer-writing)
+- [14 November 2026 - Release 1.6.0 - Updates from a Client](#14-november-2026---release-160---updates-from-a-client)
+- [14 November 2026 - Release 1.5.1 - Settings for Clients \& Writing Notes](#14-november-2026---release-151---settings-for-clients--writing-notes)
+- [11 November 2026 - Release 1.5.0 - Service API \& EPUB](#11-november-2026---release-150---service-api--epub)
+- [11 November 2026 - Release 1.4.0 - Nested Folders, Manifest \& Reliable Incremental Export](#11-november-2026---release-140---nested-folders-manifest--reliable-incremental-export)
 - [18 March 2026 - Release 1.3.0 - Bidirectional Sync, Search \& Venv Support](#18-march-2026---release-130---bidirectional-sync-search--venv-support)
 - [17 March 2026 - Release 1.2.0 - Bug Fix, UTF-8 Support \& File Date Setting](#17-march-2026---release-120---bug-fix-utf-8-support--file-date-setting)
 - [8 January 2026 - Release 1.1.0 - Deleted Record Handling](#8-january-2026---release-110---deleted-record-handling)
@@ -7,6 +13,151 @@
 - [6 June 2025 - Release 0.3 - Automated Scheduling \& Output Improvements](#6-june-2025---release-03---automated-scheduling--output-improvements)
 - [10 June 2024 - Release 0.2 - Filename format / other file types](#10-june-2024---release-02---filename-format--other-file-types)
 - [8 December 2023 - Release 0.1 - Initial Release](#8-december-2023---release-01---initial-release)
+
+## 27 November 2026 - Release 1.7.1 - What Became of a Held Change
+
+* **A decided change can still be looked up**: approving or rejecting a held write used to remove it, so a client following its own held change only got a 404 and couldn't tell whether it was made. Now `GET /api/approvals/{id}` answers `status: "approved"` (with `result`: the note's id, `modified` and the backup's id) or `"rejected"`, `decided_at` and `decided_by`, for `write_hold_max_age_days`. The note's texts aren't kept once a change is decided. See [The approval list](SERVICE-API.md#the-approval-list).
+
+## 27 November 2026 - Release 1.7.0 - AI Assistants & Safer Writing
+
+### Upgrading from 1.6.x <!-- omit from toc -->
+
+Restart the service (or let a client update and restart it) to load the new endpoints and the web page's new tabs. Then connect an assistant with `./setup_mcp.zsh` or the web page's **MCP** tab ([MCP.md](MCP.md)). Nothing new is installed: the MCP server uses only Python's standard library.
+
+If clients may already write notes, **from now on an update first copies the note into `Notes Exporter Backups` in Notes**, and writes that look like a mass change wait on the new approval list (by default: more than 3 from one client within a minute, more than 5 changes in 24 hours, or a change to more than half of a note longer than two lines). Loosen or turn off any rule on the Settings page (0 = off). A client that treats every 2xx as done should check `held` — `features` in `/api/health` / `/api/version` lists `approvals`.
+
+### Safer writing <!-- omit from toc -->
+
+* **A backup before every change**: `PUT /api/notes/{id}` copies the note as it is (its text, formatting and pictures) into `write_backup_folder` (default `Notes Exporter Backups`) of its account, beneath it the note's folder path, titled "… (before 2026-11-27 14:05)", and answers `backup_note_id`. If the copy fails, the note isn't changed (502 `backup_failed`). `backup: "none"` skips it only while the admin's `write_backup_required` is off. Backup folders stay out of exports unless `write_backup_export`. See [Backups before a change](SERVICE-API.md#backups-before-a-change).
+* **Deleting a note**: `DELETE /api/notes/{id}?base=<modified>` moves it to Notes' Recently Deleted (recoverable for about 30 days), after the same conflict checks as an update; locked notes refused; `backup=folder` copies it first. The folder is then exported.
+* **A mass-change limit**: at most `write_max_changes_per_hour` (50) and `write_max_changes_per_day` (200) changes; beyond, 429 `{reason: "write_limit", retry_after}` with `Retry-After`. Counted in `write_state.json`, so a restart doesn't reset them; `/api/status` `writes.limits` shows them.
+* **The approval list**: writes tripping the admin's `write_hold_*` rules are held — **202** `{held: true, approval_id, reason}` — with the note's text before and the requested Markdown after, until someone with the new **`approve` scope** (implied by admin) approves or rejects them: `GET /api/approvals`, `GET /api/approvals/{id}` (with a diff), `POST /api/approvals/{id}/approve|reject`, `POST /api/approvals/bulk {ids | all, action}`. Approving makes the write the normal way (backup first; if the note changed meanwhile it isn't overwritten and the item is marked stale). A `write` key sees only its own held writes. The web page has an **Approvals** tab with before / after and Approve / Reject / Approve selected / Approve all, and the write-protection settings on the Settings tab. See [The approval list](SERVICE-API.md#the-approval-list).
+* **One-off sign-in links**: `POST /api/auth/login-link {next}` (admin or approve) → `{url, expires_at}`, a link that opens the web page signed in — single use, `login_link_ttl_seconds` (60), the token in the URL's fragment so it is never in a log, only its digest stored, the session limited to the key's scopes. See [Sign-in links](SERVICE-API.md#sign-in-links-for-the-web-page).
+* **`features`** in `GET /api/health` and `GET /api/version`: `write`, `write_backup`, `delete`, `write_limit`, `approvals`, `login_link`.
+* `writes.ndjson` also records backups, deletes, held writes and who approved or rejected them (never a note's text).
+
+### AI assistants (MCP) and more <!-- omit from toc -->
+
+* **The MCP server knows about safer writing**: `update_note` reports the backup copy, a held change comes back as `held: true` with its approval id, `delete_note` moves a note to Recently Deleted, `list_held_writes` lists what waits, and a key with the `approve` scope adds `approve_held_write` / `reject_held_write`. See [MCP.md](MCP.md#letting-it-change-notes).
+* **An MCP server for AI assistants**: `notes-exporter mcp serve` lets Claude Code, Claude Desktop or any MCP client (stdio) search and read the exported notes (`search_notes` over titles, folders, tags and text; `list_notes`, `list_folders`, `read_note`, `get_attachment` for pictures), see and start exports (`notes_status`, `list_runs`, `get_run`, `start_export`, `cancel_export`), and — only with the `write` scope and while the admin allows writes — change and create notes (`update_note`, `create_note`). It is a client of the service with an API key of its own, so the scopes, the write fences and the conflict checks apply unchanged; the tools a client sees follow the key's scopes, and `--read-only` offers only the reading ones. Standard library only. See [MCP.md](MCP.md).
+* **Setting it up from the command line**: `./setup_mcp.zsh` (or `notes-exporter mcp setup`) makes a key named `MCP` (read, run; `--write`, `--no-run`), writes it into `~/Library/Application Support/notes-exporter/mcp.env` (mode 0600, never printed, never in a client's config), registers the server with Claude Code (`claude mcp add --scope user`) and Claude Desktop (its config backed up first), or prints the entry for another client, and checks it. Running it again rotates the key. `--url … --key-stdin` for a service on another Mac. `notes-exporter mcp check`, `notes-exporter mcp uninstall`.
+* **…or from the web page**: a new **MCP** tab (admins) makes the key — kept in the key file on this Mac, or shown once for a client on another computer — and shows the `claude mcp add` line and the JSON to paste, with Copy buttons, and which key the file holds. `GET` / `POST /api/admin/mcp` ([SERVICE-API.md](SERVICE-API.md#mcp)).
+* **Change my password on the web page**: a **My account** tab for every signed-in user (the endpoint existed, the page had no form). It signs you out everywhere, so you sign in again with the new one.
+* **An export folder on a drive that isn't connected is refused** instead of created: with `export_root` under `/Volumes/<drive>/…` and that drive not mounted, a run fails saying so (before, the folder was made on the internal disk and the whole export written there). `GET /api/status` answers `export_root_problem` and the web page shows it.
+* **Can the service write there?** `GET /api/status` probes the export folder by creating and removing a hidden file and reports `export_root_access` (`ok`, `denied`, `not_writable`, `missing`, `unknown`) and `export_root_reason`. `denied` is macOS's privacy settings refusing the service (*Operation not permitted*), and `export_root_problem` then names the Python to allow under System Settings → Privacy & Security → Full Disk Access (or Files and Folders for a drive). A run into a folder it can't write fails at once saying so.
+* **The export folder's state on the settings endpoints**: `GET` / `PUT /api/admin/settings` add `export_root_ok`, `export_root_problem`, `export_root_access` and `export_root_reason` (ignored when sent back), and `/api/settings` has them beside `settings`.
+* **Machine-readable refusals**: a 422 from `PUT /api/admin/settings` or `PUT /api/settings` is `{detail, reason, field}` — `not_absolute`, `inside_state_dir`, `drive_not_mounted`, `not_a_folder`, `not_writable`, `access_denied`, `unknown_settings`, `invalid`; a 403 without the admin scope (or moving `export_root` without it) has `reason: "not_admin"`, other missing scopes `reason: "scope"`. A **new** `export_root` is now checked when it is saved (connected, writable). See [Refusal reasons](SERVICE-API.md#refusal-reasons).
+* **Asking for the Notes permission without waiting**: `POST /api/admin/permission/request?wait=false` (or `{"wait": false}`) answers 202 at once; the permission says `requesting: true` (also in `/api/status`) until macOS answers, and `last_request` says how the latest went. Waiting is still the default.
+* **The last runs in `/api/status`**: `last_run_*`, `last_failed_run_*` and `last_success_run_*` (`_id`, `_status`, `_finished_at`, `_message`), so a client needn't read the history to find the failed run.
+* **The lock message no longer blames another export for a refused folder**: when `exportnotes.zsh` can't create its lock (`<root>/.notes-exporter.lock`) at all, it exits 1 with the real error — "cannot create the lock in <folder>: Operation not permitted — macOS is refusing it: … Full Disk Access …" — instead of "another export (pid unknown) is using …", which hid a permission failure. Only a lock folder that really exists is another export (exit 4).
+* **A permission check macOS doesn't answer no longer hangs the export**: `notes_permission.py` gives up after `NOTES_PERMISSION_CHECK_TIMEOUT_SECONDS` (default 10; `--timeout`) and prints `timeout`. On this Mac it was seen to block with a "wants to control Notes" dialog waiting. `exportnotes.zsh` then fails a `--non-interactive` (scheduled or service) run at once with exit 3, "look for a dialog on the Mac"; a run from a terminal says so and carries on.
+
+## 14 November 2026 - Release 1.6.0 - Updates from a Client
+
+### Upgrading from 1.5.1 <!-- omit from toc -->
+
+Restart the service (`launchctl kickstart -k gui/$(id -u)/com.storizzi.notes-exporter`) to load the new endpoints. From then on a client with an admin key (or the web page) can update and restart it.
+
+* **Is it current?** `GET /api/version` (scope read) says which version is running, which is installed on disk, the newest release (the highest `vX.Y.Z` tag on `origin`, checked every `NOTES_SERVICE_UPDATE_CHECK_HOURS`), whether a restart is needed and whether it can update — and if not, why. The web page's status card shows it, with **Check for updates**.
+* **Update and restart from a client** (scope admin, so FunHoard can do it with the collection's key): `POST /api/admin/update` fast-forwards the checkout to a release, installs changed requirements and checks the new code in a fresh process; anything failing puts the checkout back as it was. `POST /api/admin/restart` exits so launchd starts the new version (only when launchd started it; not mid-export unless forced). Refused with a reason when there are local changes, unpushed commits, an export running or updates are turned off (`NOTES_SERVICE_ALLOW_UPDATE`). The web page's **Update to …** and **Restart** buttons do both. Logged in `updates.ndjson`. See [Updates](SERVICE-API.md#updates).
+* `notes-exporter --version`.
+
+## 14 November 2026 - Release 1.5.1 - Settings for Clients & Writing Notes
+
+### Upgrading from 1.5.0 <!-- omit from toc -->
+
+Restart the service (`launchctl kickstart -k gui/$(id -u)/com.storizzi.notes-exporter`) to load the new endpoints. Writing stays off until an admin ticks **Allow clients to write notes**, and a key needs the `write` scope; the first write makes macOS ask whether the service may control Notes.
+
+* **New API key scope `settings`**: `GET` / `PUT /api/settings` read and change the export settings (formats, folders, deleted notes, tags, images, EPUB books, schedule) — everything except where the export is written (`export_root`), which stays with an admin. An admin key includes it. Create one with `notes-exporter apikey create --scopes read,run,settings …` (or tick **settings** on the API keys page); FunHoard uses it to show the service's settings on its collection page. See [Settings for a client](SERVICE-API.md#settings-for-a-client).
+* **Writing notes through the service** (scope `write`, off until an admin ticks **Allow clients to write notes** in Settings): `PUT /api/notes/{id}` changes a note from Markdown and `POST /api/notes` makes one in a folder the export holds. A write is refused while an export runs, when the note changed since the client read it or in Notes since the last export (unless forced), and — until the client confirms — when the rewrite would lose attachments that aren't pictures or a checklist's ticks; locked notes are never written. Pictures the Markdown links inside the export folder are embedded, anything outside it is not. The service then exports that folder. Every write is logged (never the text) in `writes.ndjson`. See [Writing notes](SERVICE-API.md#writing-notes).
+* **API keys could not be given the `settings` scope through the API** (`POST /api/admin/api-keys` refused it, so the API keys page's **settings** box failed): fixed, and **write** added there.
+* **Garbled characters in older exports fixed**: exports made before 1.5.0 wrote some raw files in Mac Roman and appended each re-export to the old file instead of replacing it, so a note that hadn't changed since kept a raw file holding both. The HTML step then read the whole file as Mac Roman: the note appeared two or more times and every UTF-8 character in it was garbled (`’` became `‚Äô`). Now any note whose raw file isn't valid UTF-8 is exported again on the next run, whatever its date (`tracker_io.py load`), so its raw, html, md, pdf… are rewritten once; and a mixed file is read part by part (`decode_note_bytes`), never wholesale as Mac Roman.
+
+## 11 November 2026 - Release 1.5.0 - Service API & EPUB
+
+notes-exporter can now run as a long-running service that other programs (FunHoard, a backup job, a script) use over HTTP, and exports EPUB.
+
+### Upgrading from 1.4.x <!-- omit from toc -->
+
+Nothing changes for the command line or the nightly job. `requirements.txt` gains the service's dependencies (FastAPI, uvicorn, bcrypt, PyJWT, httpx), so the next run of `exportnotes.zsh` installs them into `.venv`. To use the service, follow [Running as a service](README.md#running-as-a-service); if you scheduled exports with `setup_launchd.py`, let the service take over with `notes-exporter service install --replace-legacy` and set a schedule in its settings.
+
+### Service <!-- omit from toc -->
+
+* **`notes-exporter serve`** (`notes_service/`, FastAPI + uvicorn) on 127.0.0.1:8790: `GET /api/health`, `/status` (running and last run, next scheduled run, Notes automation and Full Disk Access checked without prompting, formats), `/manifest` (verbatim, ETag / 304), `/notes` (changed since a sequence, by account or folder, tombstones), `/notes/{id}`, `/files/{path}` (realpath containment, Range, ETag from the manifest's sha256), `/runs` (start, list, events, log, cancel), `/admin/settings`, `/admin/users`, `/admin/api-keys`. See [SERVICE-API.md](SERVICE-API.md).
+* **Auth**: users with bcrypt passwords and roles admin / reader, JWT sessions with logout, API keys (`ne_…`, stored as SHA-256, scopes read / run / admin, optional expiry, shown once), a login rate limit, credentials in query strings refused, the last admin protected, first-time setup only from the Mac itself.
+* **Runs**: one at a time; `exportnotes.zsh --json-log --non-interactive` in a clean environment, never with `--sync`; progress and counts from the events; cancel stops the whole process group (SIGTERM, then SIGKILL after a grace period); records in sqlite. A run can ask for extra formats (`formats`, a union with the settings) and for folder books.
+* **Schedule**: every N minutes or daily at HH:MM; a time missed while the Mac slept runs once; skipped while a run is in progress.
+* **Web page** at `/`: first-run setup, sign-in, status, Run now, live run log, settings, users, API keys (new key shown once with a Copy button, revoke).
+* **`notes-exporter`** command: `serve`, `user add|list|passwd|remove`, `apikey create|list|revoke`, `permission status|request`, `service install|uninstall|status` for the `com.storizzi.notes-exporter` LaunchAgent (refuses while the old `com.<user>.notes_exporter` job exists, unless `--replace-legacy`).
+* **Setup without copying secrets**: `user add|passwd --generate-password --keychain` makes a strong password and stores it in the login Keychain (through `security -i` on stdin, read back to check; never printed, never on a command line); `apikey create --env-file PATH [--env-var NAME] [--replace]` writes the key into another program's env file (other lines kept byte for byte, mode 0600, atomic), shows only its prefix, and with `--replace` revokes the older keys of that name.
+* **Asking for the Notes permission**: `notes_permission.py --ask` lets macOS show its dialog (opening Notes in the background first if needed); the service asks for itself with `POST /api/admin/permission/request` (one at a time, waits up to `NOTES_SERVICE_PERMISSION_REQUEST_TIMEOUT_SECONDS`), from the web page's **Ask macOS for access to Notes** or `notes-exporter permission request`, which signs in with a short session of its own and revokes it afterwards. `GET /api/admin/permission` reports it.
+* Every tunable (port, session hours, rate limit, grace period, scheduler tick, …) is a `NOTES_SERVICE_*` variable.
+
+### EPUB <!-- omit from toc -->
+
+* **`--convert-epub`**: one EPUB 3 per note in `epub/`, made from the HTML output: well-formed XHTML, every image it shows packaged (shared images once), nav.xhtml and toc.ncx, the note id as a URN, its dates, account and folder in the metadata. Standard-library zipfile only (no GPL / AGPL dependency). Incremental, deterministic (an unchanged note keeps its sha256), and renamed, moved and pruned like the other formats. `outputs.epub` in the manifest.
+* **`--epub-books folder`**: one EPUB per Notes folder in `epub-books/`, each note a chapter, ordered by `--epub-book-order modified|created|title`; `--epub-book-subfolders nested` makes subfolders parts of their top folder's book. A book is rebuilt only when it changes; a folder with no notes left loses its book. The manifest gains `books` and `deleted_books`.
+
+### Manifest <!-- omit from toc -->
+
+* Additions within version 1: `books`, `deleted_books`, `run.counts.books`, `deleted[].deleted_in_run`, and `epub` in `formats` / `outputs`.
+
+### Tests <!-- omit from toc -->
+
+* Service tests (TestClient with a fake exporter, a fake launchctl, a fake permission helper and a fake `security`), an end-to-end suite on a real server port (also driving the real `exportnotes.zsh` with the fake osascript), EPUB structure and book tests, and `ikt.project.js` so `ikt test notes-exporter` runs the tiers `unit`, `service`, `e2e` and `epubcheck` (optional), plus the opt-in `live` tier (`NOTES_EXPORTER_LIVE=1`: one real export through the running service, checked file by file against the manifest, counts only).
+
+## 11 November 2026 - Release 1.4.0 - Nested Folders, Manifest & Reliable Incremental Export
+
+This release makes the export dependable for large libraries and for other programs: incremental runs only touch notes that changed, one bad note no longer stops a run, deletions are only recorded when they are certain, nested folders are kept, and every run leaves a machine-readable `manifest.json`.
+
+### Upgrading from 1.3.x <!-- omit from toc -->
+
+Nothing is required. The default layout (`&account-&folder`, `&title-&id`) is unchanged, and 1.3 tracking files are read as they are; the first 1.4 run adds ISO dates and folder information to each record. Use `python3` (macOS has no `python`); `exportnotes.zsh` now creates `.venv` and installs the dependencies itself when no suitable Python is found. To move to nested folders, run `reorganize_by_folder.py --dry-run`, then without it, and export with `--folder-hierarchy`.
+
+### Export reliability <!-- omit from toc -->
+
+* **Incremental runs re-exported unchanged notes** (#30): modification dates are compared as ISO timestamps instead of localised strings, and recorded with a time zone.
+* **Note titles with a back-tick, quote or `$` were silently dropped** (#33): tracking data is no longer passed through a shell; the AppleScript writes it to a file that `tracker_io.py` merges.
+* **Same-named folders under different parents dropped each other's notes** (#37): a note is recorded as deleted only after a run that listed its own folder to the end. Interrupted, failed and filtered runs never record deletions.
+* **Locked notes and failing notes** are skipped and reported; the export carries on. Only a refused permission or Notes quitting stops it.
+* **Notes changing during an export**: folders are checked by id and each folder's notes are read consistently, so another note's title or flags can't end up on a file.
+* **writeToFile appended instead of replacing** shorter content, and closed the wrong file (#24, #25).
+* **Paths with spaces** in the tool's own folder broke the script (#38).
+* **`python` not found** on current macOS (#15, #17, #32).
+* **`--venv-dir` didn't install dependencies** (#29).
+* Dates from `set_file_dates.py` work with more locale formats (#24).
+
+### Nested folders <!-- omit from toc -->
+
+* `&folderpath` (alias `&path`) in `--subdir-format`, and `--folder-hierarchy` for `&account/&folderpath` (#36).
+* `--filter-folders` and the new `--exclude-folders` accept folder paths (`Work/Projects`).
+* `reorganize_by_folder.py` moves an existing flat export into the nested layout, offline from the tracking data.
+* Every later step (images, conversions, dates, sync, query, reconcile, Qdrant) follows the nested paths.
+
+### For other programs <!-- omit from toc -->
+
+* **`manifest.json`** (format `notes-exporter.manifest`, version 1), written atomically after every run, failed ones included: notes with stable ids, nested folder paths, ISO dates, tags, locked / shared / pinned / checklist, every output file with SHA-256 and size, attachments, `previous_outputs` after renames and moves, `changed_this_run`; deleted notes as tombstones; skipped notes with the reason. See [INTEGRATION.md](./INTEGRATION.md).
+* **`--json-log [FILE]`** on `exportnotes.zsh`: JSON Lines events (`start`, `plan`, `progress`, `stage`, `note_error`, `manifest`, `result`).
+* **Exit codes**: 0 ok, 1 could not start, 2 partial, 3 Notes automation refused, 4 another export running, 5 failed.
+* **`--non-interactive`** checks the automation permission without asking and exits with 3 rather than wait at a prompt.
+* A lock in the export root stops two exports sharing it.
+* `--version`, `--python PATH`.
+
+### Files and formats <!-- omit from toc -->
+
+* **`--prune-deleted`** removes the files of notes deleted in Apple Notes, keeping locally edited Markdown (#26). A moved note's old copy is always removed.
+* **`--image-format`**, `--image-format-from`, `--image-quality` convert extracted images (sips; WebP through Pillow or cwebp) (#28).
+* **`--tags`** reads `#tags`, pinned and checklist flags from a copy of the Notes database (needs Full Disk Access) (#16); `--tags-in-content` writes a Tags line into each note. Without `--tags` the manifest lists hashtags found in the text.
+* Markdown image links work for attachment names with spaces or parentheses (#34, #35).
+* `--html-wrap` escapes the title and adds the tags as keywords.
+* A rename removes only that note's attachments (names with `[` `]` matched others').
+* `sync_to_notes.py`: options with spaces are passed whole (#31), and Markdown edited before its first sync is detected as changed (#31).
+
+### Dependencies <!-- omit from toc -->
+
+beautifulsoup4 4.15.0, markdownify 1.2.3, pypandoc 1.17, pytest 9.2.0; tested on Python 3.15. Pillow is optional, for WebP.
+
+*Thanks to [@rnoblecodes](https://github.com/rnoblecodes) for the detailed reports and fixes behind #33, #34–#37 (PR #35 and the folder post-processor), [@sai3563](https://github.com/sai3563) (PR #24), [@weijianfan](https://github.com/weijianfan) (PR #25), [@laurachencn](https://github.com/laurachencn) (PR #32), [@gdecugis](https://github.com/gdecugis) (PR #38), [@jtenniswood](https://github.com/jtenniswood) for the ideas in PR #27, and [@chrisvanpatten](https://github.com/chrisvanpatten), [@dotherightthing](https://github.com/dotherightthing), [@tcrgit](https://github.com/tcrgit), [@pppaapp](https://github.com/pppaapp) and [@MrSimmo](https://github.com/MrSimmo) for their reports.*
 
 ## 18 March 2026 - Release 1.3.0 - Bidirectional Sync, Search & Venv Support
 

@@ -15,6 +15,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from tracker_io import tracker_files
+
 
 def parse_apple_date(date_string):
     """
@@ -27,8 +29,10 @@ def parse_apple_date(date_string):
     date_string = date_string.replace('\u202f', ' ')
 
     formats = [
-        "%A, %B %d, %Y at %I:%M:%S %p",   # 12-hour format with AM/PM
-        "%A, %d %B %Y at %H:%M:%S",        # 24-hour format (some locales)
+        "%A, %B %d, %Y at %I:%M:%S %p",    # 12-hour format, month before day
+        "%A, %d %B %Y at %I:%M:%S %p",     # 12-hour format, day before month
+        "%A, %d %B %Y at %H:%M:%S",        # 24-hour format, day before month
+        "%A, %B %d, %Y at %H:%M:%S",       # 24-hour format, month before day
     ]
 
     for fmt in formats:
@@ -39,6 +43,19 @@ def parse_apple_date(date_string):
 
     print(f"Warning: Could not parse date '{date_string}'", file=sys.stderr)
     return None
+
+
+def parse_iso_or_apple(iso_value, legacy_value):
+    """Prefer the ISO 8601 date recorded since 1.4.0 (locale independent)."""
+    if iso_value:
+        try:
+            dt = datetime.fromisoformat(iso_value)
+            if dt.tzinfo is not None:
+                dt = dt.astimezone().replace(tzinfo=None)
+            return dt
+        except ValueError:
+            pass
+    return parse_apple_date(legacy_value) if legacy_value else None
 
 
 def set_file_dates(file_path, creation_date, modification_date):
@@ -95,17 +112,12 @@ def process_notebook_data(data_file, root_dir, use_subdirs, subdir_name=None):
         if 'deletedDate' in note_data:
             continue
 
-        created_date = parse_apple_date(created_str)
-        modified_date = parse_apple_date(modified_str)
+        created_date = parse_iso_or_apple(note_data.get('createdAt'), created_str)
+        modified_date = parse_iso_or_apple(note_data.get('modifiedAt'), modified_str)
+        note_subdir = note_data.get('subdir') if isinstance(note_data.get('subdir'), str) else subdir_name
 
         if not created_date or not modified_date:
             continue
-
-        # Build file paths for all possible export formats
-        if use_subdirs and subdir_name:
-            base = root_dir / '{format_dir}' / subdir_name
-        else:
-            base = root_dir / '{format_dir}'
 
         file_specs = [
             ('html', f"{filename}.html"),
@@ -114,11 +126,12 @@ def process_notebook_data(data_file, root_dir, use_subdirs, subdir_name=None):
             ('md', f"{filename}.md"),
             ('pdf', f"{filename}.pdf"),
             ('docx', f"{filename}.docx"),
+            ('epub', f"{filename}.epub"),
         ]
 
         for format_dir, file_name in file_specs:
-            if use_subdirs and subdir_name:
-                file_path = root_dir / format_dir / subdir_name / file_name
+            if use_subdirs and note_subdir:
+                file_path = root_dir / format_dir / note_subdir / file_name
             else:
                 file_path = root_dir / format_dir / file_name
 
@@ -149,7 +162,7 @@ def main():
 
     total_files_updated = 0
 
-    for json_file in sorted(data_dir.glob('*.json')):
+    for json_file in tracker_files(data_dir):
         if json_file.name == 'export_stats.tmp':
             continue
 
