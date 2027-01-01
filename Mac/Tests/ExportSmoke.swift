@@ -12,6 +12,7 @@ struct ExportSmoke {
         defer { try? manager.removeItem(at: root) }
 
         let destination = root.appendingPathComponent("Notes Preview", isDirectory: true)
+        try manager.createDirectory(at: destination, withIntermediateDirectories: false)
         let script = root.appendingPathComponent("exportnotes.zsh")
         try #"""
         expected=(--root-dir :path --json-log --sync false --sync-only false --folder-hierarchy
@@ -34,6 +35,17 @@ struct ExportSmoke {
         """#.write(to: script, atomically: true, encoding: .utf8)
 
         let model = ExportModel(script: script)
+        let readOnly = root.appendingPathComponent("Read Only", isDirectory: true)
+        try manager.createDirectory(at: readOnly, withIntermediateDirectories: false,
+                                    attributes: [.posixPermissions: 0o500])
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: readOnly.path) }
+        guard !model.checkDestination(script), model.destinationError != nil,
+              !model.checkDestination(readOnly), model.destinationError != nil,
+              model.checkDestination(destination), model.destinationError == nil,
+              try manager.contentsOfDirectory(atPath: destination.path).isEmpty else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        print("Destination check rejected a file and a read-only folder, and left no probe behind.")
         let settings = ExportSettings(destination: destination, mode: .markdownOnly,
                                    nestedFolders: true, noteFolders: true, markdown: true, text: false,
                                    pdf: false, word: false, epub: false, pdfAttachments: true,

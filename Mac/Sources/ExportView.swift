@@ -83,7 +83,8 @@ struct ExportView: View {
     }
 
     private var destinationDetail: String {
-        destination.isEmpty ? "Choose a destination folder" : (destination as NSString).abbreviatingWithTildeInPath
+        if model.destinationError != nil { return "Destination needs attention" }
+        return destination.isEmpty ? "Choose a destination folder" : (destination as NSString).abbreviatingWithTildeInPath
     }
 
     private var folderDetail: String {
@@ -153,41 +154,63 @@ struct ExportView: View {
 
     private var advancedOptions: some View {
         DisclosureGroup {
-            VStack(alignment: .leading, spacing: 10) {
-                Toggle("Mirror folder structure", isOn: $nestedFolders)
-                Toggle("Put each note in its own folder", isOn: $noteFolders)
+            VStack(spacing: 0) {
+                advancedRow("Mirror folder structure", isOn: $nestedFolders)
+                Divider().padding(.horizontal, 12)
+                advancedRow("One folder per note", isOn: $noteFolders)
                     .disabled(mode == .standard && !markdown)
                 if mode == .markdownOnly {
-                    Toggle("Include Original Attachments", isOn: $originalAttachments)
+                    Divider().padding(.horizontal, 12)
+                    advancedRow("Include Original Attachments", isOn: $originalAttachments)
                         .help("Copies PDFs and other files from Apple Notes’ protected storage.")
                 }
-                Toggle("Limit to a sample", isOn: $sampleEnabled)
+                Divider().padding(.horizontal, 12)
+                advancedRow("Limit to a sample", isOn: $sampleEnabled)
                 if sampleEnabled {
                     HStack {
                         Text("Number of notes")
+                        Spacer()
                         TextField("Number of notes", text: $sampleCount)
                             .labelsHidden()
                             .textFieldStyle(.roundedBorder)
-                            .frame(width: 70)
+                            .frame(width: 68)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
                 }
             }
-            .toggleStyle(.checkbox)
-            .padding(.top, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
+            .padding(.top, 9)
         } label: {
             Text("Advanced Options")
                 .font(.system(size: 13, weight: .medium))
         }
-        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func advancedRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title)
+                .accessibilityHidden(true)
+            Spacer()
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .accessibilityLabel(title)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                if model.running || model.error != nil || model.output != nil || model.status == "Export cancelled" {
+                if model.running || (model.error != nil && model.destinationError == nil) || model.output != nil || model.status == "Export cancelled" {
                     Text(model.status).fontWeight(.medium)
                 }
-                if let error = model.error {
+                if let error = model.destinationError ?? model.error {
                     Text(error).font(.system(size: 12)).foregroundStyle(.red)
                         .lineLimit(3)
                         .help(error)
@@ -215,7 +238,7 @@ struct ExportView: View {
                 Button("Export Notes", action: start)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(destination.isEmpty || !validLimit)
+                    .disabled(destination.isEmpty || model.destinationError != nil || !validLimit)
             }
         }
         .frame(minHeight: 25)
@@ -233,7 +256,10 @@ struct ExportView: View {
         panel.allowsMultipleSelection = false
         if !destination.isEmpty { panel.directoryURL = URL(fileURLWithPath: destination, isDirectory: true) }
         panel.begin { response in
-            if response == .OK, let folder = panel.url { destination = folder.path }
+            if response == .OK, let folder = panel.url {
+                destination = folder.path
+                model.checkDestination(folder)
+            }
         }
     }
 

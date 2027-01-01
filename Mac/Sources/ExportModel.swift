@@ -25,6 +25,8 @@ final class ExportModel: ObservableObject {
     @Published var showsFolderPicker = false
     @Published var folderSearch = ""
     @Published var folderSelection: Set<String> = []
+    @Published var expandedFolders: Set<String> = []
+    @Published private(set) var destinationError: String?
     @Published private(set) var notesFolders: [NotesFolder] = []
     @Published private(set) var loadingFolders = false
     @Published private(set) var folderError: String?
@@ -32,6 +34,7 @@ final class ExportModel: ObservableObject {
     func chooseFolders(_ storedIDs: String) {
         folderSelection = Set(storedIDs.split(separator: ",").map(String.init))
         folderSearch = ""
+        expandedFolders = []
         showsFolderPicker = true
         loadFolders()
     }
@@ -48,6 +51,15 @@ final class ExportModel: ObservableObject {
             defer { loadingFolders = false }
             do {
                 notesFolders = try await Task.detached { try NotesFolder.load(from: catalog) }.value
+                let parents = Dictionary(notesFolders.compactMap { folder in
+                    folder.parentID.map { (folder.id, $0) }
+                }, uniquingKeysWith: { first, _ in first })
+                for id in folderSelection {
+                    var child = id
+                    while let parent = parents[child], expandedFolders.insert(parent).inserted {
+                        child = parent
+                    }
+                }
             } catch {
                 folderError = error.localizedDescription
             }
@@ -59,9 +71,31 @@ final class ExportModel: ObservableObject {
         self.script = script
     }
 
+    @discardableResult
+    func checkDestination(_ folder: URL) -> Bool {
+        destinationError = nil
+        var isDirectory: ObjCBool = false
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            destinationError = "Choose a destination folder that is available on this Mac."
+            return false
+        }
+        let probe = folder.appendingPathComponent(".notes-exporter-check-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try manager.createDirectory(at: probe, withIntermediateDirectories: false,
+                                        attributes: [.posixPermissions: 0o700])
+            try manager.removeItem(at: probe)
+            return true
+        } catch {
+            destinationError = "Notes Exporter can’t write to this folder. Choose another folder or check its macOS permissions."
+            return false
+        }
+    }
+
     func start(_ settings: ExportSettings) {
         guard !running else { return }
         error = nil
+        guard checkDestination(settings.destination) else { return }
         cancelling = false
         awaitingAutomationConsent = false
         output = nil

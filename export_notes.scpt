@@ -436,7 +436,9 @@ on listNotesFolders()
             set {folderIDs, folderNames, parentIDs} to my noteFolderData(ai)
             repeat with fi from 1 to count of folderIDs
                 set folderPath to my joinList(my folderPathNames(fi, folderIDs, folderNames, parentIDs), "/")
-                set end of rows to (item fi of folderIDs) & tab & my tsvEscape(accountName) & tab & my tsvEscape(folderPath)
+                set folderName to item fi of folderNames
+                set parentID to item fi of parentIDs
+                set end of rows to (item fi of folderIDs) & tab & my tsvEscape(accountName) & tab & my tsvEscape(folderPath) & tab & my tsvEscape(folderName) & tab & parentID
             end repeat
         end repeat
     end timeout
