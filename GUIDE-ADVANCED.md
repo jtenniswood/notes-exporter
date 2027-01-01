@@ -447,4 +447,5 @@ The snapshot copies original PDFs and other media files that Apple Notes has
 downloaded to this Mac, including original pictures when present. It also
 extracts pictures embedded by Notes in the rendered HTML, so a note can have
 both an inline picture and a link to its original file. Access to the Notes
-database is required for original attachments.
+database is required for original attachments. Pass `--original-attachments false`
+to export Markdown and inline pictures using Apple Notes Automation access.

@@ -14,7 +14,7 @@ struct ExportSmoke {
         let script = root.appendingPathComponent("exportnotes.zsh")
         try #"""
         expected=(--root-dir :path --json-log --sync false --sync-only false --folder-hierarchy
-                  --note-folders --markdown-only --filter-accounts iCloud --filter-folders Work --note-limit 3)
+                  --note-folders --markdown-only --original-attachments false --filter-folder-ids x-coredata://TEST/ICFolder/p4 --note-limit 3)
         [[ "$1" == --venv-dir && -n "$2" ]] || exit 1
         shift 2
         [[ $# -eq ${#expected} && "$2" == */'Notes Preview' ]] || exit 1
@@ -36,7 +36,7 @@ struct ExportSmoke {
         model.start(ExportSettings(destination: destination, mode: .markdownOnly,
                                    nestedFolders: true, noteFolders: true, markdown: true, text: false,
                                    pdf: false, word: false, epub: false, pdfAttachments: true,
-                                   accounts: "iCloud", folders: "Work", noteLimit: 3))
+                                   originalAttachments: false, folderIDs: "x-coredata://TEST/ICFolder/p4", noteLimit: 3))
         let deadline = ContinuousClock.now + .seconds(10)
         while model.running && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))

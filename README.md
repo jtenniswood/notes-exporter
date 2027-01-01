@@ -65,8 +65,9 @@ Tools and Python 3.9 or later:
 open "build/Notes Exporter.app"
 ```
 
-Choose a destination, formats, and folder layout in **Export**. Use **Selection**
-to filter accounts or folders and limit the number of notes. The app installs
+Choose a destination and export format in the main panel. Use **Choose Folders**
+to select the Apple Notes folders to export. Expand **Advanced Options** for
+folder layout, original attachments, and sample exports. The app installs
 its Python dependencies into its own virtual environment on the first export.
 macOS may ask for permission to read Apple Notes. Original attachment export
 also needs permission to read the Apple Notes data folder.

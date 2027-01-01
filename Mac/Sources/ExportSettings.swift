@@ -18,8 +18,8 @@ struct ExportSettings {
     var word: Bool
     var epub: Bool
     var pdfAttachments: Bool
-    var accounts: String
-    var folders: String
+    var originalAttachments: Bool
+    var folderIDs: String
     var noteLimit: Int?
 
     var arguments: [String] {
@@ -28,14 +28,13 @@ struct ExportSettings {
         if nestedFolders { args.append("--folder-hierarchy") }
         if noteFolders { args.append("--note-folders") }
         if mode == .markdownOnly {
-            args.append("--markdown-only")
+            args += ["--markdown-only", "--original-attachments", String(originalAttachments)]
         } else {
             args += ["--convert-markdown", String(markdown), "--export-text", String(text),
                      "--convert-pdf", String(pdf), "--convert-word", String(word),
                      "--convert-epub", String(epub), "--extract-pdf-attachments", String(pdfAttachments)]
         }
-        if !accounts.isEmpty { args += ["--filter-accounts", accounts] }
-        if !folders.isEmpty { args += ["--filter-folders", folders] }
+        if !folderIDs.isEmpty { args += ["--filter-folder-ids", folderIDs] }
         if let noteLimit { args += ["--note-limit", String(noteLimit)] }
         return args
     }

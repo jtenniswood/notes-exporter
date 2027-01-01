@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-enum SettingsPane: String, CaseIterable {
-    case export, selection
-    var title: String { self == .export ? "Export" : "Selection" }
-    var icon: String { self == .export ? "square.and.arrow.up" : "line.3.horizontal.decrease" }
-    var identifier: NSToolbarItem.Identifier { .init(rawValue) }
-}
-
 private struct ExportEvent: Decodable {
     var type: String
     var stage: String?
@@ -19,7 +12,6 @@ private struct ExportEvent: Decodable {
 
 @MainActor
 final class ExportModel: ObservableObject {
-    @Published var pane: SettingsPane = .export
     @Published private(set) var running = false
     @Published private(set) var status = "Ready to export"
     @Published private(set) var error: String?
@@ -27,6 +19,37 @@ final class ExportModel: ObservableObject {
     private var awaitingAutomationConsent = false
     @Published private(set) var output: URL?
     private let script: URL?
+    @Published var showsFolderPicker = false
+    @Published var folderSearch = ""
+    @Published var folderSelection: Set<String> = []
+    @Published private(set) var notesFolders: [NotesFolder] = []
+    @Published private(set) var loadingFolders = false
+    @Published private(set) var folderError: String?
+
+    func chooseFolders(_ storedIDs: String) {
+        folderSelection = Set(storedIDs.split(separator: ",").map(String.init))
+        folderSearch = ""
+        showsFolderPicker = true
+        loadFolders()
+    }
+
+    func loadFolders() {
+        guard !loadingFolders else { return }
+        guard let catalog = script?.deletingLastPathComponent().appendingPathComponent("export_notes.scpt") else {
+            folderError = "The Apple Notes folder reader is missing."
+            return
+        }
+        loadingFolders = true
+        folderError = nil
+        Task {
+            defer { loadingFolders = false }
+            do {
+                notesFolders = try await Task.detached { try NotesFolder.load(from: catalog) }.value
+            } catch {
+                folderError = error.localizedDescription
+            }
+        }
+    }
 
     init(script: URL? = Bundle.main.url(forResource: "exportnotes", withExtension: "zsh",
                                        subdirectory: "Exporter")) {
@@ -86,7 +109,7 @@ final class ExportModel: ObservableObject {
             } else {
                 status = "Export needs attention"
                 let details = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-                error = failureMessage(code: process.terminationStatus, log: details)
+                error = failureMessage(code: process.terminationStatus, log: details, mode: settings.mode)
             }
         } catch {
             status = "Couldn’t start export"
@@ -119,12 +142,14 @@ final class ExportModel: ObservableObject {
         }
     }
 
-    private func failureMessage(code: Int32, log: String) -> String {
+    private func failureMessage(code: Int32, log: String, mode: ExportMode) -> String {
         if code == 3 {
             return "Allow Notes Exporter to control Apple Notes in System Settings under Privacy & Security → Automation."
         }
         if log.contains("Cannot read Apple Notes data") {
-            return "Allow Notes Exporter to read the Apple Notes folder in System Settings under Privacy & Security → Full Disk Access."
+            return mode == .markdownOnly
+                ? "macOS blocked access to original attachments. Turn off Include Original Attachments in Advanced Options to export notes and inline pictures."
+                : "macOS blocked access to original PDFs. Turn off Copy Original PDF Attachments to export the other selected formats."
         }
         if log.contains("md already exists") {
             return "Choose a destination that does not already contain an md folder."

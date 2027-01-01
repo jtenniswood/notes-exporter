@@ -13,14 +13,17 @@ struct ExportView: View {
     @AppStorage("word") private var word = false
     @AppStorage("epub") private var epub = false
     @AppStorage("pdfAttachments") private var pdfAttachments = true
-    @AppStorage("accounts") private var accounts = ""
-    @AppStorage("folders") private var folders = ""
-    @AppStorage("limit") private var limit = ""
+    @AppStorage("originalAttachments") private var originalAttachments = true
+    @AppStorage("selectedFolderIDs") private var folderIDs = ""
+    @AppStorage("sampleEnabled") private var sampleEnabled = false
+    @AppStorage("sampleCount") private var sampleCount = "10"
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                if model.pane == .export { exportOptions } else { selectionOptions }
+                exportOptions
+                folderOptions
+                advancedOptions
             }
             .formStyle(.grouped)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -30,10 +33,14 @@ struct ExportView: View {
             footer
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)
+                .layoutPriority(1)
         }
         .font(.system(size: 14))
         .tint(Color(nsColor: .systemBlue))
         .controlSize(.regular)
+        .sheet(isPresented: $model.showsFolderPicker) {
+            NotesFolderPicker(model: model) { folderIDs = $0.sorted().joined(separator: ",") }
+        }
     }
 
     private var exportOptions: some View {
@@ -66,30 +73,50 @@ struct ExportView: View {
                     Toggle("Copy Original PDF Attachments", isOn: $pdfAttachments)
                         .disabled(!markdown)
                 }
-                Toggle("Mirror Apple Notes Folders", isOn: $nestedFolders)
-                Toggle("Keep Each Note in Its Own Folder", isOn: $noteFolders)
-                    .disabled(mode == .standard && !markdown)
             } header: {
-                heading("Formats and Layout")
+                heading("Export Format")
             } footer: {
                 if mode == .markdownOnly {
-                    Text("Creates an md folder with Markdown, original attachments stored on this Mac, and inline pictures.")
+                    Text(originalAttachments ? "Exports Markdown, inline pictures, and original files stored on this Mac." : "Exports Markdown and inline pictures.")
                         .font(.system(size: 12))
                 }
             }
         }
     }
 
-    private var selectionOptions: some View {
+    private var folderOptions: some View {
         Section {
-            TextField("Accounts", text: $accounts, prompt: Text("All accounts"))
-            TextField("Folders", text: $folders, prompt: Text("All folders"))
-            TextField("Maximum Notes", text: $limit, prompt: Text("No limit"))
+            LabeledContent {
+                Button("Choose Folders…") { model.chooseFolders(folderIDs) }
+            } label: {
+                Text("Folders to Export")
+                Text(folderIDs.isEmpty ? "All Apple Notes folders" : "\(folderIDs.split(separator: ",").count) folders selected")
+                    .foregroundStyle(.secondary)
+            }
         } header: {
-            heading("Notes to Export")
-        } footer: {
-            Text("Separate account or folder names with commas. Use a path such as Work/Projects for a nested folder.")
-                .font(.system(size: 12))
+            heading("Notes")
+        }
+    }
+
+    private var advancedOptions: some View {
+        Section {
+            DisclosureGroup {
+                Toggle("Mirror Apple Notes Folders", isOn: $nestedFolders)
+                Toggle("Keep Each Note in Its Own Folder", isOn: $noteFolders)
+                    .disabled(mode == .standard && !markdown)
+                if mode == .markdownOnly {
+                    Toggle("Include Original Attachments", isOn: $originalAttachments)
+                    Text("Copies PDFs and other original files from Apple Notes’ protected storage.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("Limit Export to a Sample", isOn: $sampleEnabled)
+                if sampleEnabled {
+                    TextField("Number of Notes", text: $sampleCount)
+                }
+            } label: {
+                Text("Advanced Options")
+            }
         }
     }
 
@@ -99,15 +126,21 @@ struct ExportView: View {
                 Text(model.status).fontWeight(.medium)
                 if let error = model.error {
                     Text(error).font(.system(size: 12)).foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(3)
+                        .help(error)
                 } else if model.running {
+                    if mode == .markdownOnly {
+                        Text("Files appear in the destination after the export finishes.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
                     if let progress = model.progress {
                         ProgressView(value: progress)
                     } else {
                         ProgressView().progressViewStyle(.linear)
                     }
                 } else if !validLimit {
-                    Text("Enter a positive number for Maximum Notes.").font(.system(size: 12)).foregroundStyle(.red)
+                    Text("Enter a positive number of notes for the sample.").font(.system(size: 12)).foregroundStyle(.red)
                 }
             }
             Spacer()
@@ -121,7 +154,7 @@ struct ExportView: View {
         }
     }
 
-    private var validLimit: Bool { limit.isEmpty || (Int(limit) ?? 0) > 0 }
+    private var validLimit: Bool { !sampleEnabled || (Int(sampleCount) ?? 0) > 0 }
 
     private func heading(_ title: String) -> some View {
         Text(title).font(.system(size: 16, weight: .semibold))
@@ -146,8 +179,8 @@ struct ExportView: View {
             destination: URL(fileURLWithPath: destination, isDirectory: true), mode: mode,
             nestedFolders: nestedFolders, noteFolders: noteFolders, markdown: markdown,
             text: text, pdf: pdf, word: word, epub: epub, pdfAttachments: markdown && pdfAttachments,
-            accounts: accounts.trimmingCharacters(in: .whitespacesAndNewlines),
-            folders: folders.trimmingCharacters(in: .whitespacesAndNewlines), noteLimit: Int(limit)
+            originalAttachments: originalAttachments, folderIDs: folderIDs,
+            noteLimit: sampleEnabled ? Int(sampleCount) : nil
         ))
     }
 }

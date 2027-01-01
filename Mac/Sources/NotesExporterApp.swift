@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 @MainActor
-final class NotesExporterApp: NSObject, NSApplicationDelegate, NSToolbarDelegate {
+final class NotesExporterApp: NSObject, NSApplicationDelegate {
     private let model = ExportModel()
     private var window: NSWindow?
 
@@ -30,52 +30,27 @@ final class NotesExporterApp: NSObject, NSApplicationDelegate, NSToolbarDelegate
         window.title = "Notes Exporter"
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
+        let content = NSHostingView(rootView: ExportView(model: model))
+        // Let AppKit own the resizable window dimensions. SwiftUI's grouped form
+        // can otherwise impose its ideal scroll height on the window.
+        content.sizingOptions = []
+        window.contentView = content
         window.contentMinSize = NSSize(width: 500, height: 370)
-        let toolbar = NSToolbar(identifier: "NotesExporter.Settings")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        window.toolbarStyle = .preference
-        window.toolbar = toolbar
-        toolbar.selectedItemIdentifier = SettingsPane.export.identifier
-        window.contentView = NSHostingView(rootView: ExportView(model: model))
         self.window = window
         window.center()
-        window.setFrameAutosaveName("Notes Exporter")
+        window.setFrameAutosaveName("Notes Exporter Main Window")
+        if let screen = window.screen ?? NSScreen.main {
+            var frame = window.frame
+            let visible = screen.visibleFrame
+            frame.size.width = min(frame.width, visible.width)
+            frame.size.height = min(frame.height, visible.height)
+            window.setFrame(window.constrainFrameRect(frame, to: screen), display: false)
+        }
         window.makeKeyAndOrderFront(nil)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         window?.makeKeyAndOrderFront(nil)
         return true
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        SettingsPane.allCases.map(\.identifier)
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarAllowedItemIdentifiers(toolbar)
-    }
-
-    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarAllowedItemIdentifiers(toolbar)
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        guard let pane = SettingsPane(rawValue: identifier.rawValue) else { return nil }
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = pane.title
-        item.paletteLabel = pane.title
-        item.toolTip = pane.title
-        item.image = NSImage(systemSymbolName: pane.icon, accessibilityDescription: pane.title)
-        item.target = self
-        item.action = #selector(selectPane(_:))
-        return item
-    }
-
-    @objc private func selectPane(_ item: NSToolbarItem) {
-        if let pane = SettingsPane(rawValue: item.itemIdentifier.rawValue) { model.pane = pane }
     }
 }

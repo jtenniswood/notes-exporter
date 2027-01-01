@@ -24,6 +24,7 @@
 -- tracker_io.py finalize, which records deletions and moves (#37).
 
 on run argv
+    if item 1 of argv is "--list-folders" then return my listNotesFolders()
     set envRootDir to item 1 of argv
     set envNoteLimit to item 2 of argv
     set envNoteLimitPerFolder to item 3 of argv
@@ -58,6 +59,10 @@ on run argv
 
     set filterAccountsList to my splitByDelimiter(envFilterAccounts, ",")
     set filterFoldersList to my splitByDelimiter(envFilterFolders, ",")
+    set filterFolderIDs to {}
+    if (count of argv) ≥ 17 then
+        if item 17 of argv is not "" then set filterFolderIDs to my splitByDelimiter(item 17 of argv, ",")
+    end if
     set excludeFoldersList to my splitByDelimiter(envExcludeFolders, ",")
 
     if envRootDir starts with "./" then
@@ -144,26 +149,14 @@ on run argv
                 if accountMatches then
                     set accountID to my extractAccountID(accountFullID)
                     set shortAccountID to my extractShortAccountID(accountID)
-                    tell application "Notes"
-                        set folderIDs to id of every folder of account ai
-                        set folderNames to name of every folder of account ai
-                    end tell
-                    set parentIDs to {}
-                    repeat with fi from 1 to count of folderIDs
-                        set parentID to ""
-                        try
-                            tell application "Notes" to set parentID to id of container of folder fi of account ai
-                        end try
-                        if parentID does not contain "/ICFolder/" then set parentID to ""
-                        set end of parentIDs to parentID
-                    end repeat
+                    set {folderIDs, folderNames, parentIDs} to my noteFolderData(ai)
                     repeat with fi from 1 to count of folderIDs
                         set rawFolderName to item fi of folderNames
                         set folderName to my makeValidFilename(rawFolderName)
                         set rawPath to my folderPathNames(fi, folderIDs, folderNames, parentIDs)
                         set rawPathText to my joinList(rawPath, "/")
                         set safePathText to my joinList(my sanitizeList(rawPath), "/")
-                        set folderMatches to true
+                        set folderMatches to (filterFolderIDs is {} or filterFolderIDs contains item fi of folderIDs)
                         if envFilterFolders is not "" then
                             if filterFoldersList does not contain rawFolderName and filterFoldersList does not contain folderName and filterFoldersList does not contain rawPathText then
                                 set folderMatches to false
@@ -417,6 +410,39 @@ end listsAgree
 -- ── Folder hierarchy ──────────────────────────────────────────────────────
 
 -- Raw folder names from the top-level folder down to folder fi.
+on noteFolderData(ai)
+    tell application "Notes"
+        set folderIDs to id of every folder of account ai
+        set folderNames to name of every folder of account ai
+    end tell
+    set parentIDs to {}
+    repeat with fi from 1 to count of folderIDs
+        set parentID to ""
+        try
+            tell application "Notes" to set parentID to id of container of folder fi of account ai
+        end try
+        if parentID does not contain "/ICFolder/" then set parentID to ""
+        set end of parentIDs to parentID
+    end repeat
+    return {folderIDs, folderNames, parentIDs}
+end noteFolderData
+
+on listNotesFolders()
+    set rows to {}
+    with timeout of 45 seconds
+        tell application "Notes" to set accountCount to count of accounts
+        repeat with ai from 1 to accountCount
+            tell application "Notes" to set accountName to name of account ai
+            set {folderIDs, folderNames, parentIDs} to my noteFolderData(ai)
+            repeat with fi from 1 to count of folderIDs
+                set folderPath to my joinList(my folderPathNames(fi, folderIDs, folderNames, parentIDs), "/")
+                set end of rows to (item fi of folderIDs) & tab & my tsvEscape(accountName) & tab & my tsvEscape(folderPath)
+            end repeat
+        end repeat
+    end timeout
+    return my joinList(rows, linefeed)
+end listNotesFolders
+
 on folderPathNames(fi, folderIDs, folderNames, parentIDs)
     set pathNames to {item fi of folderNames}
     set currentParent to item fi of parentIDs

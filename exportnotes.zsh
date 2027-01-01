@@ -24,6 +24,7 @@ EXIT_OK=0; EXIT_USAGE=1; EXIT_PARTIAL=2; EXIT_PERMISSION=3; EXIT_LOCKED=4; EXIT_
 # ---- Defaults (environment variables override, options override those) ----
 export NOTES_EXPORT_ROOT_DIR="${NOTES_EXPORT_ROOT_DIR:=$HOME/Downloads/AppleNotesExport}"
 export NOTES_EXPORT_SUPPRESS_CHROME_HEADER_PDF="${NOTES_EXPORT_SUPPRESS_CHROME_HEADER_PDF:=true}"
+export NOTES_EXPORT_ORIGINAL_ATTACHMENTS="${NOTES_EXPORT_ORIGINAL_ATTACHMENTS:=true}"
 export NOTES_EXPORT_MARKDOWN_ONLY="${NOTES_EXPORT_MARKDOWN_ONLY:=false}"
 export NOTES_EXPORT_CONVERT_TO_MARKDOWN="${NOTES_EXPORT_CONVERT_TO_MARKDOWN:=false}"
 export NOTES_EXPORT_CONVERT_TO_PDF="${NOTES_EXPORT_CONVERT_TO_PDF:=false}"
@@ -49,6 +50,7 @@ export NOTES_EXPORT_UPDATE_ALL="${NOTES_EXPORT_UPDATE_ALL:=false}"
 export NOTES_EXPORT_INCLUDE_DELETED="${NOTES_EXPORT_INCLUDE_DELETED:=false}"
 export NOTES_EXPORT_SET_FILE_DATES="${NOTES_EXPORT_SET_FILE_DATES:=false}"
 export NOTES_EXPORT_FILTER_ACCOUNTS="${NOTES_EXPORT_FILTER_ACCOUNTS:=}"
+export NOTES_EXPORT_FILTER_FOLDER_IDS="${NOTES_EXPORT_FILTER_FOLDER_IDS:=}"
 export NOTES_EXPORT_FILTER_FOLDERS="${NOTES_EXPORT_FILTER_FOLDERS:=}"
 export NOTES_EXPORT_EXCLUDE_FOLDERS="${NOTES_EXPORT_EXCLUDE_FOLDERS:=}"
 export NOTES_EXPORT_CLEAN="${NOTES_EXPORT_CLEAN:=false}"
@@ -100,6 +102,7 @@ Output
   -r, --root-dir DIR             Root directory for exports (default: ~/Downloads/AppleNotesExport)
       --consolidate, --amalgamate  Build one notes/ tree containing all formats and metadata
       --consolidated-dir DIR     Output directory for --consolidate (default: ROOT/notes)
+      --original-attachments     Copy original files in Markdown-only mode (default: true)
       --markdown-only            Export a Markdown and original attachments snapshot to md/
       --export-text              Export plain text files (default: true)
       --note-folders             Put each Markdown note and its attachments in one folder
@@ -180,6 +183,7 @@ while [[ $# -gt 0 ]]; do
         --root-dir|-r)            value_opt NOTES_EXPORT_ROOT_DIR "$1" "$2" ;;
         --consolidate|--amalgamate) bool_opt NOTES_EXPORT_CONSOLIDATE "$2" ;;
         --consolidated-dir)       value_opt NOTES_EXPORT_CONSOLIDATED_DIR "$1" "$2" ;;
+        --original-attachments)  bool_opt NOTES_EXPORT_ORIGINAL_ATTACHMENTS "$2" ;;
         --markdown-only)         bool_opt NOTES_EXPORT_MARKDOWN_ONLY "$2" ;;
         --export-text)            bool_opt NOTES_EXPORT_EXPORT_TEXT "$2" ;;
         --note-folders)           bool_opt NOTES_EXPORT_NOTE_FOLDERS "$2" ;;
@@ -211,6 +215,7 @@ while [[ $# -gt 0 ]]; do
         --include-deleted|-I)     bool_opt NOTES_EXPORT_INCLUDE_DELETED "$2" ;;
         --set-file-dates|-D)      bool_opt NOTES_EXPORT_SET_FILE_DATES "$2" ;;
         --filter-accounts|-A)     value_opt NOTES_EXPORT_FILTER_ACCOUNTS "$1" "$2" ;;
+        --filter-folder-ids)      value_opt NOTES_EXPORT_FILTER_FOLDER_IDS "$1" "$2" ;;
         --filter-folders|-F)      value_opt NOTES_EXPORT_FILTER_FOLDERS "$1" "$2" ;;
         --exclude-folders)        value_opt NOTES_EXPORT_EXCLUDE_FOLDERS "$1" "$2" ;;
         --clean|-C)               bool_opt NOTES_EXPORT_CLEAN "$2" ;;
@@ -266,7 +271,8 @@ case "$NOTES_EXPORT_EPUB_BOOK_ORDER" in modified|created|title) ;; *) echo "Erro
 case "$NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS" in separate|nested) ;; *) echo "Error: --epub-book-subfolders must be separate or nested." >&2; exit $EXIT_USAGE ;; esac
 
 if [[ "$NOTES_EXPORT_MARKDOWN_ONLY" == "true" ]]; then
-    export NOTES_EXPORT_CONVERT_TO_MARKDOWN=true NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=true
+    export NOTES_EXPORT_CONVERT_TO_MARKDOWN=true
+    export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS="$NOTES_EXPORT_ORIGINAL_ATTACHMENTS"
     export NOTES_EXPORT_EXPORT_TEXT=false NOTES_EXPORT_CONVERT_TO_PDF=false NOTES_EXPORT_CONVERT_TO_WORD=false
     export NOTES_EXPORT_CONVERT_EPUB=false NOTES_EXPORT_EPUB_BOOKS=none NOTES_EXPORT_CONSOLIDATE=false
     export NOTES_EXPORT_IMAGES_BESIDE_DOCS=false NOTES_EXPORT_DEDUP_IMAGES=false NOTES_EXPORT_IMAGE_FORMAT=""
@@ -528,7 +534,7 @@ if [[ "${NOTES_EXPORT_EXTRACT_DATA}" == "true" ]]; then
         "$NOTES_EXPORT_FILENAME_FORMAT" "$NOTES_EXPORT_SUBDIR_FORMAT" "$NOTES_EXPORT_USE_SUBDIRS" \
         "$NOTES_EXPORT_UPDATE_ALL" "$NOTES_EXPORT_INCLUDE_DELETED" "$NOTES_EXPORT_FILTER_ACCOUNTS" \
         "$NOTES_EXPORT_FILTER_FOLDERS" "$NOTES_EXPORT_MODIFIED_AFTER" "$PYTHON" "$SCRIPT_DIR" \
-        "$NOTES_EXPORT_EXCLUDE_FOLDERS" "$NOTES_EXPORT_EXPORT_TEXT" 2>&1 1>&4 } 4>&2 | "$PYTHON" "$SCRIPT_DIR/events.py" relay
+        "$NOTES_EXPORT_EXCLUDE_FOLDERS" "$NOTES_EXPORT_EXPORT_TEXT" "$NOTES_EXPORT_FILTER_FOLDER_IDS" 2>&1 1>&4 } 4>&2 | "$PYTHON" "$SCRIPT_DIR/events.py" relay
     pipe_status=("${pipestatus[@]}")
     OSA_RC=${pipe_status[1]}
     RELAY_RC=${pipe_status[2]}
