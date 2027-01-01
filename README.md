@@ -1,20 +1,47 @@
-# Apple Notes Export Tool <!-- omit from toc -->
+# Notes Exporter for Mac <!-- omit from toc -->
 
-**Version 1.7.1** (released 27 November 2026) — see [Releases](#releases)
+**Version 1.7.1** (released 27 November 2026). See [Releases](#releases).
 
-<figure style="float: right; margin-left: 10px;">
-    <img src="notes-exporter.jpg" alt="Notes Exporter" width="200">
-</figure>
+Notes Exporter is a native Mac app for saving Apple Notes as Markdown or PDF.
+Choose which folders to export, filter by edit date, and save a snapshot
+with images and optional original attachments.
 
-Export Apple Notes to HTML, Markdown, PDF, Word and EPUB with images intact, or run it as a service that other programs use over HTTP. Search across notes by text, date, or AI-powered semantic similarity. Edit markdown locally and sync changes back to Apple Notes.
+## Native Mac App
 
-**Thanks to [@sulkaharo](https://github.com/sulkaharo) for performance optimizations and feature improvements!**
+Build **Notes Exporter.app** on macOS 14 or later using the Xcode Command Line
+Tools and Python 3.9 or later. Clone the fork and build the app.
 
-Works on macOS only (uses AppleScript). Requires the Notes app.
+```bash
+git clone https://github.com/jtenniswood/notes-exporter.git
+cd notes-exporter
+./Mac/build-app.sh
+open "build/Notes Exporter.app"
+```
 
-* Released under [MIT license](./LICENSE.txt)
-* [Release History](./RELEASES.md)
-* [Possible future features](./TODO.md)
+Choose a destination under **Save to** and select which folders to export under
+**Notes**. Turn on **Modified after** to include only notes edited after
+midnight at the start of the selected date.
+Choose **Markdown** to save notes as `.md` files with links to separate image
+files, or **PDF** to embed the images in each document. PDF export uses Google
+Chrome. When exporting Markdown, turn on **Attachments** to
+also save original files such as attached PDFs. Exports mirror the Apple Notes
+folder structure and put each Markdown note in its own folder. Click **Export
+Notes** to start and **Show in Finder** to view the result. The app installs
+its Python dependencies into its own virtual environment on the first export.
+macOS may ask for permission to read Apple Notes. If macOS blocks the Notes
+database, the app asks Notes to save original attachments through Automation.
+
+Markdown is the default. Both formats create a snapshot in an `md/` or
+`pdf/` folder in the destination. The same mode is available from the
+command line with
+[`--markdown-only`](GUIDE-ADVANCED.md#markdown-and-original-attachments-snapshot).
+
+## Credits
+
+Notes Exporter builds on the original export engine from
+[storizzi/notes-exporter](https://github.com/storizzi/notes-exporter).
+Thanks to [@sulkaharo](https://github.com/sulkaharo) for performance optimizations
+and feature improvements. The project is released under the [MIT license](./LICENSE.txt).
 
 ## Guides
 
@@ -29,10 +56,12 @@ Works on macOS only (uses AppleScript). Requires the Notes app.
 
 ## Quick Start
 
+Use the command line for additional export formats, search, and automation.
+
 ```bash
 # Install
 brew install git python
-git clone https://github.com/storizzi/notes-exporter.git
+git clone https://github.com/jtenniswood/notes-exporter.git
 cd notes-exporter
 
 # Export all notes to Markdown (the first run creates .venv and installs the dependencies)
@@ -55,34 +84,9 @@ cd notes-exporter
 Output goes to `~/Downloads/AppleNotesExport/` by default. Use `python3`, not
 `python`: macOS has no `python` command.
 
-## Native Mac App
-
-Build **Notes Exporter.app** on macOS 14 or later using the Xcode Command Line
-Tools and Python 3.9 or later:
-
-```bash
-./Mac/build-app.sh
-open "build/Notes Exporter.app"
-```
-
-Choose a destination and export format in the main panel. Use **Choose Folders**
-to select the Apple Notes folders to export. Turn on **Modified after** and pick a
-date to export only notes edited after midnight at the start of that date.
-Choose **Markdown** to save notes as `.md` files with links to separate image
-files, or **PDF** to embed the images in each document. PDF export uses Google
-Chrome. When exporting Markdown, turn on **Attachments** to
-also save original files such as attached PDFs. Exports mirror the Apple Notes
-folder structure and put each Markdown note in its own folder. The app installs
-its Python dependencies into its own virtual environment on the first export.
-macOS may ask for permission to read Apple Notes. If macOS blocks the Notes
-database, the app asks Notes to save original attachments through Automation.
-
-Markdown is the default. Both formats create a snapshot in an `md/` or
-`pdf/` folder in the destination. The same mode is available from the
-command line with
-[`--markdown-only`](GUIDE-ADVANCED.md#markdown-and-original-attachments-snapshot).
-
 ## What It Does
+
+The export engine also supports these workflows through the command line and service.
 
 **Export** from Apple Notes to multiple formats:
 - Raw HTML, processed HTML (with extracted images), plain text
@@ -152,7 +156,7 @@ Optional (for specific features):
 ### Install
 
 ```bash
-git clone https://github.com/storizzi/notes-exporter.git
+git clone https://github.com/jtenniswood/notes-exporter.git
 cd notes-exporter
 ```
 
