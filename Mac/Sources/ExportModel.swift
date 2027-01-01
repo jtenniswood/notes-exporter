@@ -26,6 +26,12 @@ final class ExportModel: ObservableObject {
     @Published private(set) var progress: Double?
     private var awaitingAutomationConsent = false
     @Published private(set) var output: URL?
+    private let script: URL?
+
+    init(script: URL? = Bundle.main.url(forResource: "exportnotes", withExtension: "zsh",
+                                       subdirectory: "Exporter")) {
+        self.script = script
+    }
 
     func start(_ settings: ExportSettings) {
         guard !running else { return }
@@ -41,8 +47,7 @@ final class ExportModel: ObservableObject {
     private func run(_ settings: ExportSettings) async {
         defer { running = false; progress = nil }
         do {
-            guard let script = Bundle.main.url(forResource: "exportnotes", withExtension: "zsh",
-                                              subdirectory: "Exporter") else {
+            guard let script else {
                 throw CocoaError(.fileNoSuchFile)
             }
             let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
