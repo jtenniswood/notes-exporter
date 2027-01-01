@@ -449,7 +449,11 @@ The `--conda-env` flag still works but maps to `--venv-dir` with a deprecation w
 ```
 
 The destination receives an `md/` folder with Markdown and relative attachment
-links. Add `--note-folders` to keep each note and its attachments together.
+links. Use `--note-output html` or `--note-output text` to choose one note-body
+format and publish it in `html/` or `text/`. Add `--note-folders` to keep each
+note and its attachments together. The Mac app calls this mode **All Formats**.
+It copies the files attached to your notes and uses the **Note Format** picker
+for the note body.
 The exporter builds HTML and tracking data in a temporary working folder and
 publishes the Markdown tree after a successful run. Each snapshot needs a
 destination without an existing `md/` folder.
@@ -459,4 +463,8 @@ downloaded to this Mac, including original pictures when present. It also
 extracts pictures embedded by Notes in the rendered HTML, so a note can have
 both an inline picture and a link to its original file. Access to the Notes
 database is required for original attachments. Pass `--original-attachments false`
-to export Markdown and inline pictures using Apple Notes Automation access.
+to export notes and inline pictures using Apple Notes Automation access.
+With `--allow-missing-originals`, the exporter asks Apple Notes to save
+original files through Automation if macOS blocks the Notes database. The
+export still publishes notes and available files if some attachments cannot
+be saved, and reports a warning. The app uses this behavior by default.

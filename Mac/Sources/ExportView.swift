@@ -4,16 +4,14 @@ import SwiftUI
 struct ExportView: View {
     @ObservedObject var model: ExportModel
     @AppStorage("destination") private var destination = ""
-    @AppStorage("mode") private var mode: ExportMode = .markdownOnly
+    @AppStorage("mode") private var mode: ExportMode = .allFormats
     @AppStorage("nestedFolders") private var nestedFolders = true
     @AppStorage("noteFolders") private var noteFolders = true
-    @AppStorage("markdown") private var markdown = true
-    @AppStorage("text") private var text = false
+    @AppStorage("noteOutput") private var noteOutput: NoteOutput = .markdown
     @AppStorage("pdf") private var pdf = false
     @AppStorage("word") private var word = false
     @AppStorage("epub") private var epub = false
     @AppStorage("pdfAttachments") private var customOriginalAttachments = true
-    @AppStorage("originalAttachments") private var originalAttachments = true
     @AppStorage("selectedFolderIDs") private var folderIDs = ""
     @AppStorage("sampleEnabled") private var sampleEnabled = false
     @AppStorage("sampleCount") private var sampleCount = "10"
@@ -55,6 +53,14 @@ struct ExportView: View {
                         settingRow("Format", icon: "doc.text", detail: formatDetail) {
                             Picker("Export format", selection: $mode) {
                                 ForEach(ExportMode.allCases) { Text($0.title).tag($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                        rowDivider
+                        settingRow("Note Format", icon: "text.alignleft", detail: "How each note is saved") {
+                            Picker("Note format", selection: $noteOutput) {
+                                ForEach(NoteOutput.allCases) { Text($0.title).tag($0) }
                             }
                             .labelsHidden()
                             .fixedSize()
@@ -112,8 +118,11 @@ struct ExportView: View {
     }
 
     private var formatDetail: String {
-        if mode == .standard { return "Choose the file types to create" }
-        return originalAttachments ? "Includes pictures and original attachments" : "Includes inline pictures"
+        switch mode {
+        case .allFormats: "Notes and the files attached to them"
+        case .notesAndPictures: "Notes with inline pictures"
+        case .standard: "Choose additional files to create"
+        }
     }
 
     private func settingRow<Action: View>(_ title: String, icon: String, detail: String,
@@ -149,8 +158,6 @@ struct ExportView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Markdown", isOn: $markdown)
-                    Toggle("Plain Text", isOn: $text)
                     Toggle("PDF Copies of Notes", isOn: $pdf)
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -166,7 +173,7 @@ struct ExportView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .disabled(!markdown)
+            .disabled(noteOutput != .markdown)
         }
         .toggleStyle(.checkbox)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,12 +187,7 @@ struct ExportView: View {
                 advancedRow("Mirror folder structure", isOn: $nestedFolders)
                 Divider().padding(.horizontal, 12)
                 advancedRow("One folder per note", isOn: $noteFolders)
-                    .disabled(mode == .standard && !markdown)
-                if mode == .markdownOnly {
-                    Divider().padding(.horizontal, 12)
-                    advancedRow("Include Original Attachments", isOn: $originalAttachments)
-                        .help("Copies PDFs and other files from Apple Notes’ protected storage.")
-                }
+                    .disabled(mode == .standard && noteOutput != .markdown)
                 Divider().padding(.horizontal, 12)
                 advancedRow("Limit to a sample", isOn: $sampleEnabled)
                 if sampleEnabled {
@@ -242,6 +244,8 @@ struct ExportView: View {
                     } else {
                         ProgressView().progressViewStyle(.linear)
                     }
+                } else if let warning = model.warning {
+                    Text(warning).font(.system(size: 12)).foregroundStyle(.secondary)
                 } else if !validLimit {
                     Text("Enter a positive number of notes for the sample.")
                         .font(.system(size: 12))
@@ -288,9 +292,9 @@ struct ExportView: View {
     private func start() {
         model.start(ExportSettings(
             destination: URL(fileURLWithPath: destination, isDirectory: true), mode: mode,
-            nestedFolders: nestedFolders, noteFolders: noteFolders, markdown: markdown,
-            text: text, pdf: pdf, word: word, epub: epub, customOriginalAttachments: customOriginalAttachments,
-            originalAttachments: originalAttachments, folderIDs: folderIDs,
+            nestedFolders: nestedFolders, noteFolders: noteFolders, noteOutput: noteOutput,
+            pdf: pdf, word: word, epub: epub, customOriginalAttachments: customOriginalAttachments,
+            folderIDs: folderIDs,
             noteLimit: sampleEnabled ? Int(sampleCount) : nil,
             modifiedAfter: model.filterByDate ? model.modifiedAfter : nil
         ))

@@ -71,11 +71,13 @@ date to export only notes edited after midnight at the start of that date.
 Expand **Advanced Options** for folder layout, original attachments, and sample
 exports. The app installs its Python dependencies into its own virtual
 environment on the first export.
-macOS may ask for permission to read Apple Notes. Original attachment export
-also needs permission to read the Apple Notes data folder.
+macOS may ask for permission to read Apple Notes. If macOS blocks the Notes
+database, the app asks Notes to save original attachments through Automation.
 
-Choose **Markdown & Attachments** to produce a clean `md/` snapshot in a new
-destination. The same mode is available from the command line with
+Choose **All Formats** to copy the notes and their attached files without
+generating extra file types. Use **Note Format** to save the note body as
+Markdown, HTML, or plain text. Markdown is the default. The same mode is
+available from the command line with
 [`--markdown-only`](GUIDE-ADVANCED.md#markdown-and-original-attachments-snapshot).
 
 ## What It Does

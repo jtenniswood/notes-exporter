@@ -322,8 +322,8 @@ def test_sync_arguments_are_passed_as_separate_words(env):
                                            "--filter-folders", "My Recipes,Work Notes"]
 
 
-@pytest.mark.parametrize("markdown_only", [True, False], ids=["snapshot", "custom"])
-def test_markdown_exports_include_inline_images_and_original_attachments(env, markdown_only):
+@pytest.mark.parametrize("format_name", ["md", "html", "text", "custom"])
+def test_exports_include_inline_images_and_original_attachments(env, format_name):
     import sqlite3
     from tests.test_extract_pdf_attachments import _create_notes_db
 
@@ -345,22 +345,27 @@ def test_markdown_exports_include_inline_images_and_original_attachments(env, ma
 
     inline = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII="
     write_library(env, [_note(1, "Scones", html=f'<p>Body</p><img src="data:image/png;base64,{inline}">')])
-    mode = ("--markdown-only", "--all-formats") if markdown_only else ("--extract-original-attachments", "--consolidate")
+    snapshot = format_name != "custom"
+    output_format = format_name if snapshot else "md"
+    mode = ("--markdown-only", "--note-output", output_format, "--all-formats") if snapshot else (
+        "--extract-original-attachments", "--consolidate"
+    )
     flags = (*mode, "--note-folders", "--json-log")
     options = {"NOTES_EXPORT_NOTES_DATA_DIR": str(notes_dir)}
     result = run(env, *flags, extra_env=options)
     assert result.returncode == 0, result.stderr
     destination = env["root"]
-    if markdown_only:
-        assert events_of(result)[0]["formats"] == ["md"]
-        assert {path.name for path in destination.iterdir()} == {"md"}
-    note_folder = destination / "md/iCloud-Food/Scones"
-    md_file = note_folder / "Scones.md"
+    if snapshot:
+        assert events_of(result)[0]["formats"] == [output_format]
+        assert {path.name for path in destination.iterdir()} == {output_format}
+    note_folder = destination / output_format / "iCloud-Food/Scones"
+    extension = "txt" if output_format == "text" else output_format
+    note_file = note_folder / f"Scones.{extension}"
     pdf = note_folder / "Scones-pdf-001-Original-Contract.pdf"
     picture = note_folder / "Scones-original-002-Original.png"
     preview = note_folder / "Scones-attachment-001.png"
-    expected = {md_file, pdf, picture, preview}
-    if markdown_only:
+    expected = {note_file, pdf, picture, preview}
+    if snapshot:
         assert set(note_folder.iterdir()) == expected
     else:
         assert expected <= set(note_folder.iterdir())
@@ -370,10 +375,41 @@ def test_markdown_exports_include_inline_images_and_original_attachments(env, ma
         assert (bundle / picture.name).read_bytes() == picture.read_bytes()
     assert pdf.read_bytes() == b"%PDF-1.4 test"
     assert picture.read_bytes() == b"original picture"
-    original_markdown = md_file.read_text()
-    assert f"(./{pdf.name})" in original_markdown
-    assert f"(./{picture.name})" in original_markdown
-    assert f"(./{preview.name})" in original_markdown
-    if markdown_only:
+    note_body = note_file.read_text()
+    for asset in (pdf, picture, preview):
+        if output_format == "md":
+            assert f"(./{asset.name})" in note_body
+        elif output_format == "html":
+            assert f'"./{asset.name}"' in note_body
+        else:
+            assert f"./{asset.name}" in note_body
+    if snapshot:
+        assert not any(path.suffix in {".pdf", ".docx", ".epub"} and path != pdf
+                       for path in destination.rglob("*") if path.is_file())
         assert run(env, *flags, extra_env=options).returncode == 1
-        assert md_file.read_text() == original_markdown
+        assert note_file.read_text() == note_body
+
+
+@pytest.mark.parametrize("notes_can_save", [True, False])
+def test_attachment_permission_refusal_uses_notes_and_preserves_export(env, notes_can_save):
+    from tests.test_extract_pdf_attachments import _create_notes_db
+
+    notes_dir = env["tmp"] / "notes-data"
+    notes_dir.mkdir()
+    _create_notes_db(notes_dir)
+    (notes_dir / "NoteStore.sqlite").chmod(0)
+    write_library(env, [_note(1, "Scones")])
+    result = run(env, "--markdown-only", "--note-output", "text", "--allow-missing-originals",
+                 "--json-log", extra_env={"NOTES_EXPORT_NOTES_DATA_DIR": str(notes_dir),
+                                         "FAKE_NOTES_SAVED_PDF": str(notes_can_save).lower()})
+    assert result.returncode == 0, result.stderr
+    warnings = [event for event in events_of(result) if event.get("reason") == "notes_storage_denied"]
+    assert bool(warnings) is not notes_can_save
+    note, = (env["root"] / "text").rglob("Scones.txt")
+    pdfs = list(env["root"].rglob("*.pdf"))
+    if notes_can_save:
+        pdf, = pdfs
+        assert pdf.read_bytes() == b"%PDF-1.4 fixture"
+        assert pdf.name in note.read_text()
+    else:
+        assert not pdfs
