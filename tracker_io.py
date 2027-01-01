@@ -155,7 +155,8 @@ def tracker_files(data_dir) -> List[Path]:
     data_dir = Path(data_dir)
     if not data_dir.is_dir():
         return []
-    return sorted(p for p in data_dir.glob("*.json") if not p.name.startswith("."))
+    return sorted(p for p in data_dir.rglob("*.json")
+                  if all(not part.startswith(".") for part in p.relative_to(data_dir).parts))
 
 
 # ── load ──────────────────────────────────────────────────────────────────

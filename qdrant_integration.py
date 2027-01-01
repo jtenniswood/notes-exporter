@@ -16,6 +16,7 @@ import urllib.error
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from export_layout import markdown_dir
 from notes_export_utils import NotesExportTracker, get_tracker
 import output_format as fmt
 
@@ -302,6 +303,8 @@ class QdrantNotesManager:
                 path = root / folder / self.tracker.subdir_for(notebook, note_info) / f"{filename}{ext}"
             else:
                 path = root / folder / f"{filename}{ext}"
+            if folder == "md":
+                path = markdown_dir(path.parent, filename) / path.name
             if path.exists():
                 try:
                     return path.read_text(encoding="utf-8")
@@ -345,7 +348,7 @@ class QdrantNotesManager:
 
         for json_file in self.tracker.get_all_data_files():
             notebook_data = self.tracker.load_notebook_data(json_file)
-            notebook = json_file.stem
+            notebook = self.tracker.notebook_name_from_data_file(json_file)
 
             for note_id, note_info in notebook_data.items():
                 if "deletedDate" in note_info:

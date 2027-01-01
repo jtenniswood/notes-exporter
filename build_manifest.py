@@ -171,7 +171,7 @@ def build(root: Path, run_info: dict, live_path: Optional[Path] = None) -> dict:
     gone: Dict[str, dict] = {}
 
     for json_file, data in iter_trackers(root):
-        tracker = json_file.stem
+        tracker = json_file.relative_to(root / "data").with_suffix("").as_posix()
         for note_id, rec in data.items():
             if not isinstance(rec, dict):
                 continue
@@ -195,7 +195,9 @@ def build(root: Path, run_info: dict, live_path: Optional[Path] = None) -> dict:
         attachments = []
         html = paths.get("html")
         linked = linked_local_files(html, root) if html and html.is_file() else []
-        for att in linked or attachment_files(root, tracker, rec):
+        files = attachment_files(root, tracker, rec)
+        pdf_attachments = [p for p in files if p.name.startswith(f"{rec.get('filename')}-pdf-")]
+        for att in dict.fromkeys(linked + pdf_attachments if linked else files):
             info = cache.file_info(root, att)
             attachments.append({
                 "id": f"{note_id}:{att.name}",

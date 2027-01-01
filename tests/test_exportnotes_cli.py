@@ -109,6 +109,21 @@ def test_first_run_ok_with_manifest_and_json_events(env):
     assert not (env["root"] / ".notes-exporter.lock").exists()
 
 
+def test_nested_note_bundles_are_listed_in_manifest_and_consolidation(env):
+    write_library(env, [_note(2, "Bread", folder=("Food", "Baking"))])
+    r = run(env, "--folder-hierarchy", "--convert-markdown", "--note-folders",
+            "--convert-epub", "--consolidate")
+    assert r.returncode == 0, r.stderr
+    note = manifest(env)["notes"][0]
+    assert note["outputs"]["md"]["path"] == "md/iCloud/Food/Baking/Bread/Bread.md"
+    assert note["outputs"]["epub"]["path"] == "epub/iCloud/Food/Baking/Bread.epub"
+    bundle = env["root"] / "notes/iCloud/Food/Baking/Bread"
+    metadata = json.loads((bundle / "metadata.json").read_text())
+    assert metadata["files"]["markdown"] == "Bread.md"
+    assert metadata["files"]["epub"] == "Bread.epub"
+    assert (bundle / "Bread.md").read_text() == (env["root"] / note["outputs"]["md"]["path"]).read_text()
+
+
 def test_incremental_rerun_changes_nothing(env):
     write_library(env, [_note(1, "Scones")])
     assert run(env).returncode == 0

@@ -31,6 +31,11 @@ export NOTES_EXPORT_CONVERT_EPUB="${NOTES_EXPORT_CONVERT_EPUB:=false}"
 export NOTES_EXPORT_EPUB_BOOKS="${NOTES_EXPORT_EPUB_BOOKS:=none}"
 export NOTES_EXPORT_EPUB_BOOK_ORDER="${NOTES_EXPORT_EPUB_BOOK_ORDER:=modified}"
 export NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS="${NOTES_EXPORT_EPUB_BOOK_SUBFOLDERS:=separate}"
+export NOTES_EXPORT_CONSOLIDATE="${NOTES_EXPORT_CONSOLIDATE:=false}"
+export NOTES_EXPORT_CONSOLIDATED_DIR="${NOTES_EXPORT_CONSOLIDATED_DIR:=}"
+export NOTES_EXPORT_EXPORT_TEXT="${NOTES_EXPORT_EXPORT_TEXT:=true}"
+export NOTES_EXPORT_NOTE_FOLDERS="${NOTES_EXPORT_NOTE_FOLDERS:=false}"
+export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS="${NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS:=false}"
 export NOTES_EXPORT_EXTRACT_IMAGES="${NOTES_EXPORT_EXTRACT_IMAGES:=true}"
 export NOTES_EXPORT_EXTRACT_DATA="${NOTES_EXPORT_EXTRACT_DATA:=true}"
 export NOTES_EXPORT_FILENAME_FORMAT="${NOTES_EXPORT_FILENAME_FORMAT:=&title-&id}"
@@ -92,6 +97,11 @@ Usage: ${SCRIPT_NAME} [OPTIONS]
 
 Output
   -r, --root-dir DIR             Root directory for exports (default: ~/Downloads/AppleNotesExport)
+      --consolidate, --amalgamate  Build one notes/ tree containing all formats and metadata
+      --consolidated-dir DIR     Output directory for --consolidate (default: ROOT/notes)
+      --export-text              Export plain text files (default: true)
+      --note-folders             Put each Markdown note and its attachments in one folder
+      --extract-pdf-attachments  Copy Apple Notes PDF attachments and link them from Markdown
   -m, --convert-markdown         Convert to Markdown
   -p, --convert-pdf              Convert to PDF (needs Google Chrome)
   -w, --convert-word             Convert to Word (needs Pandoc)
@@ -166,6 +176,11 @@ while [[ $# -gt 0 ]]; do
     OPT_SHIFT=1
     case $1 in
         --root-dir|-r)            value_opt NOTES_EXPORT_ROOT_DIR "$1" "$2" ;;
+        --consolidate|--amalgamate) bool_opt NOTES_EXPORT_CONSOLIDATE "$2" ;;
+        --consolidated-dir)       value_opt NOTES_EXPORT_CONSOLIDATED_DIR "$1" "$2" ;;
+        --export-text)            bool_opt NOTES_EXPORT_EXPORT_TEXT "$2" ;;
+        --note-folders)           bool_opt NOTES_EXPORT_NOTE_FOLDERS "$2" ;;
+        --extract-pdf-attachments) bool_opt NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS "$2" ;;
         --convert-markdown|-m)    bool_opt NOTES_EXPORT_CONVERT_TO_MARKDOWN "$2" ;;
         --convert-pdf|-p)         bool_opt NOTES_EXPORT_CONVERT_TO_PDF "$2" ;;
         --convert-word|-w)        bool_opt NOTES_EXPORT_CONVERT_TO_WORD "$2" ;;
@@ -374,7 +389,8 @@ STEP_FAILURES=0
 if [[ "${NOTES_EXPORT_UPDATE_ALL}" == "true" ]]; then RUN_MODE="full"; else RUN_MODE="incremental"; fi
 [[ "${NOTES_EXPORT_SYNC_ONLY}" == "true" ]] && RUN_MODE="sync-only"
 
-FORMATS=(raw text)
+FORMATS=(raw)
+[[ "$NOTES_EXPORT_EXPORT_TEXT" == "true" ]] && FORMATS+=(text)
 [[ "$NOTES_EXPORT_EXTRACT_IMAGES" == "true" ]] && FORMATS+=(html)
 [[ "$NOTES_EXPORT_CONVERT_TO_MARKDOWN" == "true" ]] && FORMATS+=(md)
 [[ "$NOTES_EXPORT_CONVERT_TO_PDF" == "true" ]] && FORMATS+=(pdf)
@@ -425,6 +441,7 @@ if [[ "${NOTES_EXPORT_SYNC_ONLY}" == "true" ]]; then
     export NOTES_EXPORT_CONVERT_TO_MARKDOWN=false NOTES_EXPORT_CONVERT_TO_PDF=false
     export NOTES_EXPORT_CONVERT_TO_WORD=false NOTES_EXPORT_SET_FILE_DATES=false
     export NOTES_EXPORT_CONVERT_EPUB=false NOTES_EXPORT_EPUB_BOOKS=none
+    export NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS=false NOTES_EXPORT_CONSOLIDATE=false
     export NOTES_EXPORT_SYNC=true
 fi
 
@@ -486,7 +503,7 @@ if [[ "${NOTES_EXPORT_EXTRACT_DATA}" == "true" ]]; then
         "$NOTES_EXPORT_FILENAME_FORMAT" "$NOTES_EXPORT_SUBDIR_FORMAT" "$NOTES_EXPORT_USE_SUBDIRS" \
         "$NOTES_EXPORT_UPDATE_ALL" "$NOTES_EXPORT_INCLUDE_DELETED" "$NOTES_EXPORT_FILTER_ACCOUNTS" \
         "$NOTES_EXPORT_FILTER_FOLDERS" "$NOTES_EXPORT_MODIFIED_AFTER" "$PYTHON" "$SCRIPT_DIR" \
-        "$NOTES_EXPORT_EXCLUDE_FOLDERS" 2>&1 1>&4 } 4>&2 | "$PYTHON" "$SCRIPT_DIR/events.py" relay
+        "$NOTES_EXPORT_EXCLUDE_FOLDERS" "$NOTES_EXPORT_EXPORT_TEXT" 2>&1 1>&4 } 4>&2 | "$PYTHON" "$SCRIPT_DIR/events.py" relay
     pipe_status=("${pipestatus[@]}")
     OSA_RC=${pipe_status[1]}
     RELAY_RC=${pipe_status[2]}
@@ -535,6 +552,10 @@ if [[ "$EXPORT_FAILED" != "true" ]]; then
     if [[ "${NOTES_EXPORT_CONVERT_TO_MARKDOWN}" == "true" ]]; then
         echo "Converting to Markdown..."
         run_step markdown "$PYTHON" "$SCRIPT_DIR/convert_to_markdown.py"
+    fi
+    if [[ "$NOTES_EXPORT_EXTRACT_PDF_ATTACHMENTS" == "true" ]]; then
+        echo "Extracting PDF attachments..."
+        run_step pdf-attachments "$PYTHON" "$SCRIPT_DIR/extract_pdf_attachments.py"
     fi
     if [[ "${NOTES_EXPORT_CONVERT_TO_PDF}" == "true" ]]; then
         echo "Converting to PDF..."
@@ -591,6 +612,11 @@ fi
 if [[ "${NOTES_EXPORT_UPDATE_QDRANT}" == "true" && "$EXPORT_FAILED" != "true" ]]; then
     echo "Syncing notes to Qdrant..."
     run_step qdrant "$PYTHON" "$SCRIPT_DIR/qdrant_integration.py" sync
+fi
+
+if [[ "$NOTES_EXPORT_CONSOLIDATE" == "true" && "$EXPORT_FAILED" != "true" ]]; then
+    echo "Consolidating exported note files..."
+    run_step consolidate "$PYTHON" "$SCRIPT_DIR/consolidate_export.py"
 fi
 
 # ---- Outcome and manifest (always, even after a failure) ----

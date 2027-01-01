@@ -38,6 +38,15 @@ cd notes-exporter
 # Export all notes to Markdown (the first run creates .venv and installs the dependencies)
 ./exportnotes.zsh --convert-markdown
 
+# Export Markdown and link original PDF attachments
+./exportnotes.zsh --convert-markdown --extract-pdf-attachments
+
+# Export Markdown as one folder per note, with images/PDFs beside the note
+./exportnotes.zsh --convert-markdown --note-folders --export-text false --extract-pdf-attachments
+
+# Build one consolidated notes/ tree with Markdown, HTML, text, attachments, and metadata
+./exportnotes.zsh --convert-markdown --note-folders --extract-pdf-attachments --consolidate
+
 # Search your notes
 ./exportnotes.zsh --query "meeting notes"
 ./exportnotes.zsh --query --modified-within 7d -l "."
@@ -51,6 +60,9 @@ Output goes to `~/Downloads/AppleNotesExport/` by default. Use `python3`, not
 **Export** from Apple Notes to multiple formats:
 - Raw HTML, processed HTML (with extracted images), plain text
 - Markdown (for Obsidian, etc.), PDF, Word (DOCX), EPUB (one book per note, or one per folder)
+- Original PDF attachments linked from Markdown with `--extract-pdf-attachments`
+- Optional note-folder Markdown layout with `--note-folders`
+- Consolidated note bundles with `--consolidate`
 - Incremental — only re-exports changed notes (~3x faster than full export)
 - Nested folders kept as nested directories (`--folder-hierarchy`)
 - Images optionally converted (`--image-format jpeg`), `#tags` read with `--tags`
